@@ -4,8 +4,8 @@
 <key>CFBundleDisplayName</key><string>Pocketdive</string>
 <key>CFBundleName</key><string>Pocketdive</string>
 <key>CFBundleShortVersionString</key><string>0.4.0</string>
-<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
-<key>CFBundleVersion</key><string>7</string>
+<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+<key>CFBundleVersion</key><string>8</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSCameraUsageDescription</key><string>Scan your computer’s private pairing code.</string>
 <key>NSFaceIDUsageDescription</key><string>Unlock Pocketdive to access your paired computers.</string>

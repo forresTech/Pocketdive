@@ -97,11 +97,17 @@ private let sky = Bundle.main.path(forResource: "sky", ofType: "webp")
   .flatMap { UIImage(contentsOfFile: $0) }
 
 struct PocketdiveSky: View {
+  var focusOnParachute = false
   var body: some View {
     GeometryReader { proxy in
       if let sky {
+        // Keep the canopy centered when the artwork becomes a tall side panel.
+        let width = max(proxy.size.width, proxy.size.height * sky.size.width / sky.size.height)
+        let crop = min(width - proxy.size.width, max(0, width * 0.73 - proxy.size.width / 2))
         Image(uiImage: sky).resizable().scaledToFill()
-          .frame(width: proxy.size.width, height: proxy.size.height).clipped()
+          .frame(width: width, height: proxy.size.height)
+          .offset(x: focusOnParachute ? -crop : (proxy.size.width - width) / 2)
+          .frame(width: proxy.size.width, alignment: .leading).clipped()
       } else {
         LinearGradient(colors: [.blue, .indigo], startPoint: .top, endPoint: .bottom)
       }
@@ -129,6 +135,7 @@ struct Home: View {
   @State var scan = false
   @State var code = ""
   @State var remove: Peer?
+  @State private var zoomRequest = 0
   @Environment(\.scenePhase) var phase
   var body: some View {
     ZStack {
@@ -187,129 +194,148 @@ struct Home: View {
         }.clipShape(.rect(cornerRadius: 22))
         Button("Enter manually") { scan = false }
       } else {
-        Text(
-          "Open Pocketdive in the Mac menu bar. Turn on Away access, then choose Pair iPhone. Scan once to connect over Wi-Fi or mobile data."
-        )
-        .foregroundStyle(.secondary)
-        if DataScannerViewController.isSupported {
-          Button {
-            Task {
-              if await AVCaptureDevice.requestAccess(for: .video),
-                DataScannerViewController.isAvailable
-              {
-                scan = true
-              } else {
-                pair = false
-                link.alert = "Camera unavailable. Paste the invitation instead."
+        ScrollView {
+          VStack(alignment: .leading, spacing: 18) {
+            Text(
+              "Open Pocketdive in the Mac menu bar. Turn on Away access, then choose Pair iPhone. Scan once to connect over Wi-Fi or mobile data."
+            )
+            .foregroundStyle(.secondary)
+            if DataScannerViewController.isSupported {
+              Button {
+                Task {
+                  if await AVCaptureDevice.requestAccess(for: .video),
+                    DataScannerViewController.isAvailable
+                  {
+                    scan = true
+                  } else {
+                    pair = false
+                    link.alert = "Camera unavailable. Paste the invitation instead."
+                  }
+                }
+              } label: {
+                Label("Scan QR code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+                  .padding().background(panel, in: .capsule)
               }
             }
-          } label: {
-            Label("Scan QR code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
-              .padding().background(panel, in: .capsule)
+            SecureField("Paste private invitation", text: $code).autocorrectionDisabled()
+              .textInputAutocapitalization(.never).padding().background(
+                panel, in: .rect(cornerRadius: 14))
+            if let p = Peer(code) {
+              Text(p.name + " · " + p.ip).font(.headline)
+              Text("Only pair a computer you trust.").foregroundStyle(.secondary)
+              Button {
+                link.add(code)
+                pair = false
+              } label: {
+                Text("Save computer").bold().frame(maxWidth: .infinity).padding().background(
+                  ocean, in: .capsule
+                ).foregroundStyle(ink)
+              }
+            } else if !code.isEmpty {
+              Text("Use a private invitation here. For a browser QR, scan it with your iPhone camera and open Safari.").foregroundStyle(.orange)
+            }
           }
-        }
-        SecureField("Paste private invitation", text: $code).autocorrectionDisabled()
-          .textInputAutocapitalization(.never).padding().background(
-            panel, in: .rect(cornerRadius: 14))
-        if let p = Peer(code) {
-          Text(p.name + " · " + p.ip).font(.headline)
-          Text("Only pair a computer you trust.").foregroundStyle(.secondary)
-          Button {
-            link.add(code)
-            pair = false
-          } label: {
-            Text("Save computer").bold().frame(maxWidth: .infinity).padding().background(
-              ocean, in: .capsule
-            ).foregroundStyle(ink)
-          }
-        } else if !code.isEmpty {
-          Text("Use a private invitation here. For a browser QR, scan it with your iPhone camera and open Safari.").foregroundStyle(.orange)
-        }
-        Spacer()
+        }.scrollBounceBehavior(.basedOnSize)
       }
     }.padding(24).padding(.top, 12).presentationDragIndicator(.visible)
   }
   var devices: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      ZStack(alignment: .leading) {
-        PocketdiveSky()
-        LinearGradient(colors: [ink.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
-        VStack(alignment: .leading, spacing: 5) {
-          Text("Pocketdive").font(.system(size: 27, weight: .bold, design: .rounded))
-          Text("Skydive in your pocket.").font(.footnote.weight(.medium))
-        }.foregroundStyle(.white).padding(18)
-      }.aspectRatio(2, contentMode: .fit).clipShape(.rect(cornerRadius: 22))
-      HStack {
-        Text("Computers").font(.title.bold()).tracking(-1)
-        Spacer()
-        Button { pair = true } label: {
-          Image(systemName: "plus").bold().frame(width: 44, height: 44).background(panel, in: .circle)
-        }.accessibilityLabel("Pair computer")
-      }.padding(.top, 20)
-      Text(
-        link.list.isEmpty
-          ? "No paired computers" : String(link.list.count) + " paired · Tap to connect"
-      ).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 12)
-      ScrollView {
-        VStack(spacing: 14) {
-          if link.list.isEmpty {
-            VStack(spacing: 20) {
-              HStack(spacing: 6) {
-                Monitor(i: 0)
-                Monitor(i: 1)
-              }.padding(.top, 8)
-              Text("Connect your first computer").font(.title3.bold())
-              Text("Pair once to see your Mac and talk to Skydive over Wi-Fi or 5G.")
-                .foregroundStyle(.secondary).multilineTextAlignment(.center).padding(
-                  .horizontal, 14)
-            }.padding(.bottom, 20)
-          }
-          ForEach(link.list) { p in
-            Button {
-              link.connect(p)
-            } label: {
-              HStack(spacing: 14) {
-                Monitor(i: p.os == "darwin" ? 0 : 1)
-                VStack(alignment: .leading, spacing: 6) {
-                  Text(p.name).font(.headline).lineLimit(2)
-                  Text(p.os == "darwin" ? "macOS" : "Windows").font(.subheadline).foregroundStyle(
-                    .secondary)
-                  if p.away {
-                    let state = statuses[p.id] ?? "Checking…"
-                    Label(state, systemImage: "circle.fill").font(.caption.bold())
-                      .foregroundStyle(state == "Online" ? ocean : Color.secondary)
-                  } else {
-                    Text(p.ip).font(.caption.monospacedDigit()).foregroundStyle(ocean)
-                  }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").foregroundStyle(.secondary).font(
-                  .footnote.bold())
-              }.padding(.horizontal, 16).frame(minHeight: 119).background(
-                panel, in: .rect(cornerRadius: 22))
-            }.task(id: phase) {
-              guard phase == .active, p.away else { return }
-              while !Task.isCancelled {
-                let state = await p.status()
-                guard !Task.isCancelled else { return }
-                statuses[p.id] = state
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
-              }
-            }.contextMenu { Button("Forget computer", role: .destructive) { remove = p } }
-          }
-          Button {
-            pair = true
-          } label: {
-            Label("Pair a computer", systemImage: "plus.circle").font(.headline).frame(
-              maxWidth: .infinity
-            ).padding().foregroundStyle(ink).background(ocean, in: .capsule)
-          }
-        }.padding(.top, 12)
+    GeometryReader { proxy in
+      let size = proxy.size
+      let split = size.width >= 580 && size.width > size.height
+      let layout = split ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+      // The status area on the Duo can reserve space on only one side.
+      let half = (size.width + proxy.safeAreaInsets.trailing - proxy.safeAreaInsets.leading) / 2
+      layout {
+        cover(sideBySide: split, large: min(size.width, size.height) >= 520)
+          .frame(width: split ? min(half, size.width - 300) : size.width,
+                 height: split ? size.height : min(size.width * 0.62, size.height * 0.41))
+        GeometryReader { pane in
+          let padding: CGFloat = pane.size.width >= 380 ? 24 : 16
+          ScrollView {
+            computers(roomy: pane.size.width >= 375 && pane.size.height >= 440)
+              .padding(.horizontal, padding).padding(.vertical, 22)
+              .frame(minHeight: pane.size.height, alignment: split ? .center : .top)
+          }.scrollBounceBehavior(.basedOnSize)
+        }.ignoresSafeArea(edges: !split && size.height >= 580 ? .horizontal : [])
       }
-      Label("Encrypted · View and voice only", systemImage: "lock.fill").font(.footnote).foregroundStyle(
-        .secondary
-      ).frame(maxWidth: .infinity).padding()
-    }.padding(.horizontal, 20).padding(.top, 10)
+    }
+  }
+  func cover(sideBySide: Bool, large: Bool) -> some View {
+    ZStack(alignment: .bottomLeading) {
+      PocketdiveSky(focusOnParachute: sideBySide)
+        .padding(.bottom, sideBySide ? 34 : 0)
+      LinearGradient(colors: [.clear, ink], startPoint: .center,
+                     endPoint: UnitPoint(x: 0.5, y: sideBySide ? 0.9 : 1))
+      VStack(alignment: .leading, spacing: 4) {
+        Text("Pocketdive").font(.system(size: large ? 46 : 33, weight: .bold, design: .rounded))
+          .lineLimit(1).minimumScaleFactor(0.7)
+        Text("Skydive in your pocket.").font(large ? .title3 : .subheadline).fontWeight(.medium)
+      }.foregroundStyle(.white).padding(large ? 32 : 20)
+    }.background(ink).clipped()
+      .ignoresSafeArea(edges: sideBySide ? [.leading, .vertical] : [.top, .horizontal])
+  }
+  func computers(roomy: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Text("Computers").font(.largeTitle.bold()).tracking(-1)
+      if link.list.isEmpty {
+        VStack(spacing: 20) {
+          HStack(spacing: 6) {
+            Monitor(i: 0)
+            Monitor(i: 1)
+          }.padding(.top, 8)
+          Text("Connect your first computer").font(.title3.bold())
+          Text("Pair once to see your Mac and talk to Skydive over Wi-Fi or 5G.")
+            .foregroundStyle(.secondary).multilineTextAlignment(.center).padding(
+              .horizontal, 14)
+        }.padding(.bottom, 20)
+      }
+      ForEach(link.list) { p in
+        Button {
+          link.connect(p)
+        } label: {
+          HStack(spacing: 14) {
+            Monitor(i: p.os == "darwin" ? 0 : 1)
+              .scaleEffect(roomy ? 1.3 : 1)
+              .frame(width: roomy ? 130 : 100, height: roomy ? 92 : 72)
+            VStack(alignment: .leading, spacing: 6) {
+              Text(p.name).font(roomy ? .title3.bold() : .headline).lineLimit(2)
+              Text(p.os == "darwin" ? "macOS" : "Windows").font(.subheadline).foregroundStyle(
+                .secondary)
+              if p.away {
+                let state = statuses[p.id] ?? "Checking…"
+                Label(state, systemImage: "circle.fill").font(.caption.bold())
+                  .foregroundStyle(state == "Online" ? ocean : Color.secondary)
+              } else {
+                Text(p.ip).font(.caption.monospacedDigit()).foregroundStyle(ocean)
+              }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").foregroundStyle(.secondary).font(
+              .footnote.bold())
+          }.padding(.horizontal, 16).frame(minHeight: roomy ? 150 : 112).background(
+            panel, in: .rect(cornerRadius: 22))
+        }.task(id: phase) {
+          guard phase == .active, p.away else { return }
+          while !Task.isCancelled {
+            let state = await p.status()
+            guard !Task.isCancelled else { return }
+            statuses[p.id] = state
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+          }
+        }.contextMenu { Button("Forget computer", role: .destructive) { remove = p } }
+      }
+      Button {
+        pair = true
+      } label: {
+        Label("Pair a computer", systemImage: "plus.circle").font(.headline).frame(
+          maxWidth: .infinity
+        ).padding().foregroundStyle(link.list.isEmpty ? ink : ocean)
+          .background(link.list.isEmpty ? ocean : panel, in: .capsule)
+      }
+      Label("Encrypted · View and voice only", systemImage: "lock.fill")
+        .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+    }
   }
   func session(_ p: Peer) -> some View {
     GeometryReader { proxy in
@@ -319,7 +345,7 @@ struct Home: View {
       ZStack {
         Color.black
         if let frame = link.image {
-          RemoteCanvas(frame: frame).id(p.id)
+          RemoteCanvas(frame: frame, zoomRequest: zoomRequest).id(p.id)
         } else {
           ProgressView().tint(.white)
         }
@@ -331,6 +357,12 @@ struct Home: View {
               .frame(width: 46, height: 46).background(.black.opacity(0.66), in: Circle())
               .overlay(Circle().stroke(.white.opacity(0.28)))
           }.accessibilityLabel("Close")
+          Button { zoomRequest += 1 } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+              .font(.system(size: 17, weight: .semibold))
+              .frame(width: 46, height: 46).background(.black.opacity(0.66), in: Circle())
+              .overlay(Circle().stroke(.white.opacity(0.28)))
+          }.accessibilityLabel("Toggle fit and fill").disabled(link.image == nil)
           Spacer()
           if p.away {
             VStack(spacing: 2) {
@@ -365,13 +397,25 @@ struct Home: View {
 // The scroll view never posts pointer or keyboard events to the host.
 struct RemoteCanvas: UIViewRepresentable {
   let frame: UIImage
-  func makeUIView(context: Context) -> DesktopScroll { DesktopScroll() }
-  func updateUIView(_ view: DesktopScroll, context: Context) { view.display(frame) }
+  let zoomRequest: Int
+  func makeUIView(context: Context) -> DesktopScroll {
+    let view = DesktopScroll()
+    view.zoomRequest = zoomRequest
+    return view
+  }
+  func updateUIView(_ view: DesktopScroll, context: Context) {
+    view.display(frame)
+    if view.zoomRequest != zoomRequest {
+      view.zoomRequest = zoomRequest
+      view.toggleZoom(at: CGPoint(x: view.picture.bounds.midX, y: view.picture.bounds.midY))
+    }
+  }
 }
 final class DesktopScroll: UIScrollView, UIScrollViewDelegate {
   let picture = UIImageView()
   var source = CGSize.zero
   var viewport = CGSize.zero
+  var zoomRequest = 0
   override init(frame: CGRect) {
     super.init(frame: frame)
     delegate = self
@@ -409,6 +453,15 @@ final class DesktopScroll: UIScrollView, UIScrollViewDelegate {
     contentSize = picture.frame.size
     centerImage()
     contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
+    // Fill the inner display for typical widescreen Macs. Avoid extreme cropping.
+    if min(bounds.width, bounds.height) >= 540, fillScale > 1, fillScale <= 1.4 {
+      setZoomScale(fillScale, animated: false)
+      contentOffset = CGPoint(x: (contentSize.width - bounds.width) / 2,
+                              y: (contentSize.height - bounds.height) / 2)
+    }
+  }
+  private var fillScale: CGFloat {
+    max(bounds.width / picture.bounds.width, bounds.height / picture.bounds.height)
   }
   func viewForZooming(in scrollView: UIScrollView) -> UIView? { picture }
   func scrollViewDidZoom(_ scrollView: UIScrollView) { centerImage() }
@@ -418,13 +471,14 @@ final class DesktopScroll: UIScrollView, UIScrollViewDelegate {
     contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
   }
   @objc func fitOrFill(_ tap: UITapGestureRecognizer) {
+    toggleZoom(at: tap.location(in: picture))
+  }
+  func toggleZoom(at p: CGPoint) {
     if zoomScale > 1.01 {
       setZoomScale(1, animated: true)
       return
     }
-    let p = tap.location(in: picture)
-    let fill = max(bounds.width / picture.bounds.width, bounds.height / picture.bounds.height)
-    let scale = min(maximumZoomScale, fill < 1.05 ? 2 : fill)
+    let scale = min(maximumZoomScale, fillScale < 1.05 ? 2 : fillScale)
     let w = bounds.width / scale
     let h = bounds.height / scale
     zoom(to: CGRect(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h), animated: true)
