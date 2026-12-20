@@ -34,7 +34,7 @@ import Security
     guard AXUIElementCopyAttributeValue(el, key as CFString, &value) == .success else { return nil }
     return value
   }
-  func button() -> (Action, AXUIElement)? {
+  private func skydiveRoot() -> AXUIElement? {
     guard AXIsProcessTrusted(),
       let app = NSRunningApplication.runningApplications(
         withBundleIdentifier: "com.openai.sky.dive"
@@ -42,6 +42,32 @@ import Security
     else { return nil }
     let root = AXUIElementCreateApplication(app.processIdentifier)
     AXUIElementSetMessagingTimeout(root, 0.25)
+    return root
+  }
+
+  // Only consult Skydive's Session menu. Never use the front app's menu
+  // or the broader Stop Skydive command, which can cancel an active task.
+  func voiceMenu() -> (Action, AXUIElement)? {
+    guard let root = skydiveRoot(), let bar = attr(root, kAXMenuBarAttribute) else { return nil }
+    func children(_ item: AXUIElement) -> [AXUIElement] {
+      attr(item, kAXChildrenAttribute) as? [AXUIElement] ?? []
+    }
+    guard let session = children(bar as! AXUIElement).first(where: {
+      attr($0, kAXTitleAttribute) as? String == "Session"
+    }) else { return nil }
+    for item in children(session).flatMap(children) {
+      guard attr(item, kAXEnabledAttribute) as? Bool == true else { continue }
+      switch attr(item, kAXTitleAttribute) as? String {
+      case "Start Voice": return (.start, item)
+      case "Stop Voice": return (.stop, item)
+      default: continue
+      }
+    }
+    return nil
+  }
+
+  func button() -> (Action, AXUIElement)? {
+    guard let root = skydiveRoot() else { return nil }
     let windows = attr(root, kAXWindowsAttribute) as? [AXUIElement] ?? []
     var nodes = windows.filter { attr($0, kAXTitleAttribute) as? String == "Skydive Launcher" }
     if nodes.isEmpty { nodes = windows }
@@ -171,7 +197,7 @@ import Security
         }
       }
       var requested = false
-      for _ in 0..<40 {
+      for _ in 0..<64 {
         guard !Task.isCancelled else { return }
         if remote && (Inputs.cable == nil || Inputs.current != Inputs.cable) {
           report?("Phone microphone disconnected. Check your Mac input.")
@@ -207,10 +233,17 @@ import Security
       guard !NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.sky.dive").isEmpty
       else { return true }
       let current = button()
-      switch check.check(current?.0) {
+      let menu = check.needsMenu(current?.0) ? voiceMenu() : nil
+      switch check.check(current?.0, menu: menu?.0) {
       case .confirmed: return true
+      case .stopVoice:
+        if case let (.stop, item)? = menu, attr(item, kAXTitleAttribute) as? String == "Stop Voice",
+          press(item) { check.stoppedViaMenu() }
       case .press:
-        if let (state, element) = current, state != .start, press(element) { check.pressed(state) }
+        // Re-read before pressing. The same element may already say Unmute.
+        if let (state, element) = current, state != .start,
+          let (latest, target) = button(), latest == state, CFEqual(element, target),
+          press(target) { check.pressed(state) }
       case .wait: break
       }
       return false
@@ -219,7 +252,8 @@ import Security
     work = Task { [weak self] in
       guard let self else { return }
       var confirmed = alreadyOff
-      for _ in 0..<32 where !confirmed {
+      for _ in 0..<64 {
+        if confirmed { break }
         do { try await Task.sleep(for: .milliseconds(125)) } catch { return }
         guard !Task.isCancelled else { return }
         confirmed = sample()

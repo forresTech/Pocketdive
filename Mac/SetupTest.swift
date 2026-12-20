@@ -85,6 +85,26 @@ import SwiftUI
     connecting.pressed(.stop)
     for _ in 0..<3 { guard connecting.check(.start) == .wait else { return false } }
     guard connecting.check(.start) == .confirmed else { return false }
+    var hidden = StopListening(starting: false)
+    for _ in 0..<8 {
+      guard !hidden.needsMenu(nil), hidden.check(nil) == .wait else { return false }
+    }
+    guard hidden.needsMenu(nil), hidden.check(nil, menu: .stop) == .stopVoice else { return false }
+    hidden.stoppedViaMenu()
+    for _ in 0..<10 {
+      guard hidden.check(.stop, menu: .stop) == .wait else { return false }
+    }
+    for _ in 0..<7 { guard hidden.check(nil, menu: .start) == .wait else { return false } }
+    guard hidden.check(nil, menu: .start) == .confirmed else { return false }
+    var stale = StopListening(starting: false)
+    guard stale.check(.stop) == .press else { return false }
+    stale.pressed(.stop)
+    for _ in 0..<8 { guard stale.check(.stop, menu: .start) == .wait else { return false } }
+    guard stale.check(.stop, menu: .stop) == .stopVoice else { return false }
+    var interrupted = StopListening(starting: true)
+    for _ in 0..<36 { guard interrupted.check(nil) == .wait else { return false } }
+    for _ in 0..<3 { guard interrupted.check(.start) == .wait else { return false } }
+    guard interrupted.check(.start) == .confirmed else { return false }
     var unavailable = StopListening(starting: false)
     for _ in 0..<34 { guard unavailable.check(nil) == .wait else { return false } }
     return true
