@@ -291,7 +291,7 @@
                 ENABLE_USER_SCRIPT_SANDBOXING = NO;
                 SWIFT_OBJC_BRIDGING_HEADER = Transport.h;
                 OTHER_LDFLAGS = ("$(inherited)", "-lPocket", "-framework", Security, "-framework", CoreFoundation, "-framework", Foundation, "-lresolv");
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -315,7 +315,7 @@
                 ENABLE_USER_SCRIPT_SANDBOXING = NO;
                 SWIFT_OBJC_BRIDGING_HEADER = Transport.h;
                 OTHER_LDFLAGS = ("$(inherited)", "-lPocket", "-framework", Security, "-framework", CoreFoundation, "-framework", Foundation, "-lresolv");
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;

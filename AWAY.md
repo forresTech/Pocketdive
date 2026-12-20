@@ -4,6 +4,8 @@ This fork adds an optional internet connection for one Mac and one active iPhone
 
 ## Set up and connect
 
+Unlock Pocketdive with Touch ID, Face ID or your iPhone passcode when you open it or return from the background. If you cancel, your saved computers stay hidden and status checks stay off. Tap **Unlock Pocketdive** to try again.
+
 1. Open Pocketdive on the Mac. Allow Screen Recording, then allow Accessibility if you want Pocketdive to control Skydive’s mic. Reopen the app if requested. Set up Skydive in ChatGPT once, start muted and check that BlackHole 2ch is installed. Keep both voice switches on in Settings → Advanced.
 2. Choose **Turn on Away access** and wait for **Online**. Open **Pair iPhone** in private. Anyone with this reusable QR can view the main screen and give Skydive voice commands while Away access is on.
 3. On iPhone open Pocketdive → **Pair a computer** → **Scan QR code**. Check the Mac name and service domain, then tap **Save computer**. Never share, log or screenshot the invitation.

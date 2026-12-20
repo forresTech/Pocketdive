@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AVFoundation
+import LocalAuthentication
 import SwiftUI
 import UIKit
 import VisionKit
@@ -9,7 +10,74 @@ let ink = Color(red: 0.05, green: 0.098, blue: 0.17)
 let panel = Color.white.opacity(0.065)
 let args = CommandLine.arguments
 @main struct Pocketdive: App {
-  var body: some Scene { WindowGroup { Home().preferredColorScheme(.dark) } }
+  var body: some Scene { WindowGroup { AppLock().preferredColorScheme(.dark) } }
+}
+
+// Home owns the Keychain-backed device list and all network connections.
+// Create it only after local authentication, and discard it on background.
+private struct AppLock: View {
+  @Environment(\.scenePhase) private var phase
+  @State private var unlocked = false
+  @State private var context: LAContext?
+  @State private var promptOnActivation = true
+  @State private var message = ""
+
+  var body: some View {
+    ZStack {
+      ink.ignoresSafeArea()
+      if unlocked {
+        Home()
+      } else {
+        VStack(spacing: 18) {
+          Image(systemName: "lock.fill").font(.system(size: 36)).foregroundStyle(ocean)
+          Text("Pocketdive is locked").font(.title2.bold())
+          if !message.isEmpty {
+            Text(message).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+          }
+          Button("Unlock Pocketdive", action: unlock)
+            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+            .controlSize(.large).tint(ocean).foregroundStyle(ink)
+            .disabled(context != nil)
+        }.padding(28)
+      }
+    }
+    .onChange(of: phase, initial: true) {
+      // The system prompt itself can cause a temporary inactive phase.
+      if phase == .background {
+        unlocked = false
+        context?.invalidate()
+        context = nil
+        promptOnActivation = true
+        message = ""
+      } else if phase == .active && promptOnActivation {
+        unlock()
+      }
+    }
+  }
+
+  private func unlock() {
+    guard phase == .active, !unlocked, context == nil else { return }
+    promptOnActivation = false
+    message = ""
+    let attempt = LAContext()
+    context = attempt
+    Task { @MainActor in
+      do {
+        let success = try await attempt.evaluatePolicy(
+          .deviceOwnerAuthentication, localizedReason: "Unlock Pocketdive to access your computers.")
+        guard context === attempt else { return }
+        unlocked = success
+      } catch {
+        guard context === attempt else { return }
+        if let error = error as? LAError, error.code == .passcodeNotSet {
+          message = "Set a passcode in iPhone Settings to unlock Pocketdive."
+        } else {
+          message = "Unlock to access your computers."
+        }
+      }
+      context = nil
+    }
+  }
 }
 private let sky = Bundle.main.path(forResource: "sky", ofType: "webp")
   .flatMap { UIImage(contentsOfFile: $0) }
@@ -47,16 +115,15 @@ struct Home: View {
   @State var scan = false
   @State var code = ""
   @State var remove: Peer?
-  @State var privacy = false
   @Environment(\.scenePhase) var phase
   var body: some View {
     ZStack {
       ink.ignoresSafeArea()
       if let p = link.selected { session(p) } else { devices }
-      if privacy { ink.ignoresSafeArea() }
+      if phase != .active { ink.ignoresSafeArea() }
     }.buttonStyle(.plain).tint(ocean)
+      .onDisappear { link.close() }
       .onChange(of: phase) {
-        privacy = phase != .active
         if phase != .active { link.mute() }
         if phase == .background { link.close() }
       }
@@ -68,7 +135,7 @@ struct Home: View {
           code = ""
           scan = false
         }
-      ) { pairing }
+      ) { pairing.opacity(phase == .active ? 1 : 0) }
       .alert(
         "Pocketdive", isPresented: Binding(get: { !link.alert.isEmpty }, set: { _ in link.alert = "" })
       ) {
