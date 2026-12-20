@@ -1,5 +1,7 @@
 # How Pocketdive connects
 
+> **This fork adds [Away access](AWAY.md).** Pair once in the native iPhone app and reconnect over Wi-Fi or mobile data. The internet invitation is reusable. Keep it private. The original browser and local network modes are described below.
+
 ## Why the original worked best on the same Wi-Fi
 
 The native iPhone app connects to a private IPv4 address from its saved R1 invitation. The Mac menu app starts a Go helper that listens for a pinned TLS WebSocket on TCP 49721. The phone needs a route to that address. Trusted Wi-Fi often provides one. A VPN can also work, while guest Wi-Fi with client isolation can fail.

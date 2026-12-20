@@ -1,5 +1,7 @@
 # What Pocketdive shares
 
+> **This fork adds [Away access](AWAY.md).** Pair once in the native iPhone app and reconnect over Wi-Fi or mobile data. The internet invitation is reusable. Keep it private. The original browser and local network modes are described below.
+
 Pair your own devices in person. Keep the QR code private. Only type digits you can see on the phone in your hand. Anyone you approve can see what you share, including notifications and passwords that appear on screen. Voice commands can cause Skydive to take actions using accounts already signed in on your Mac.
 
 ## Before you connect

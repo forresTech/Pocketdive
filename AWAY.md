@@ -1,0 +1,34 @@
+# Away access for iPhone
+
+This fork adds an optional internet connection for one Mac and one active iPhone. It uses its own relay and a separate Keychain identity. Existing browser and local invitations still work in their original modes.
+
+## Set up and connect
+
+1. Open Pocketdive on the Mac. Allow Screen Recording, then allow Accessibility if you want Pocketdive to control Skydive’s mic. Reopen the app if requested. Set up Skydive in ChatGPT once, start muted and check that BlackHole 2ch is installed. Keep both voice switches on in Settings → Advanced.
+2. Choose **Turn on Away access** and wait for **Online**. Open **Pair iPhone** in private. Anyone with this reusable QR can view the main screen and give Skydive voice commands while Away access is on.
+3. On iPhone open Pocketdive → **Pair a computer** → **Scan QR code**. Check the Mac name and service domain, then tap **Save computer**. Never share, log or screenshot the invitation.
+4. Tap the saved Mac. The phone checks the service while the list is visible. **Online** means the Mac has registered. It cannot guarantee that screen or voice permissions are working. **In use** means another session is active or connecting. **Offline** can mean a locked or sleeping Mac, disabled sharing, a connection in progress after a drop, or revoked pairing.
+5. Tap the mic and allow microphone access. Pocketdive tries to open the Skydive app inside ChatGPT when needed. Wait for **Skydive is listening** before speaking. Other apps using the default input can hear you. Tap the mic to mute. Check Skydive on the Mac if mute cannot be confirmed. The phone has no remote keyboard, pointer or Mac audio playback.
+6. Tap **×** to disconnect. Backgrounding the phone app also ends the session. Open the app and tap the Mac again when you need it. If Wi-Fi changes to mobile data mid-session, reconnect if necessary.
+
+Keep your Mac physically secure, awake and unlocked. Locking or sleeping ends the session. An enabled listener can resume after the local unlock notification. If it stays offline, turn Away access on again. Quitting or restarting requires turning it on locally. No login or lock settings change. To test before leaving, turn off Wi-Fi on your phone, reconnect over cellular, check the feed, speak, mute, disconnect and verify the Mac input was restored.
+
+## Stop and revoke
+
+Switch **Away access** off on the Mac to end the session and stop accepting connections. To invalidate all saved internet invitations, turn it off and choose **Revoke old invitations and turn on…**. Confirm, then scan the new code only on devices you trust. This rotates the Away identity only. Forgetting the computer on one iPhone removes its local copy only.
+
+## Operation and privacy
+
+The Mac opens an outbound secure WebSocket. Its Pocketdive TLS listener binds only to a random loopback port. The iPhone keeps its invitation in device-only Keychain and checks status with a derived ticket every 15 seconds while the list is active. The relay uses one in-memory slot, checks the host credential against a configured SHA-256 hash, and admits one phone with a matching ticket. There is no database. Unpaired status requests return 404.
+
+The apps exchange encrypted WebRTC descriptions. **Direct** carries pinned TLS over an ordered WebRTC data channel. Only signalling, presence and keepalives need the relay. **Relay** forwards the same TLS stream over WebSockets when the direct route cannot open. Mobile networks can require this path, which incurs bandwidth charges. Direct sessions cap at 15 frames per second, relayed sessions at 4. Unchanged JPEGs use a short acknowledgment. Closing the viewer stops media.
+
+The relay sees the host registration key, derived status ticket, connection times, traffic volume and network metadata. It never needs the pairing secret or Mac private key. The phone checks the certificate pin before authenticating the inner session. The relay can interrupt service. Cloudflare STUN and the hosting provider can observe connection metadata. This fork has not had an independent security review.
+
+## Build and provision a separate deployment
+
+Use the Apple silicon and Go prerequisites in [HANDOFF.md](HANDOFF.md). Build the Mac with `bash setup-mac.sh`. The iOS build runs `scripts/ios-transport.sh` to compile the same Go transport into an arm64 static library for the device or Apple silicon simulator. Use your own team and stable bundle ID. Keep the generated library, credentials and profiles outside Git.
+
+Deploy one replica using `Host/Dockerfile` with `Host` as its build context. Set `PORT` and a private `HOST_SHA256` variable. Expose HTTPS with WebSocket support. The health endpoint is `GET /health`. Generate a random 32-byte host key, encode it as unpadded base64url (43 characters), and use the lowercase hex SHA-256 of that encoded string without a trailing newline for the server variable. Keep the key private. Store the key and service hostname in a JSON object with string fields `key` and `domain` in `~/Library/Application Support/Pocketdive/away.json`, mode 0600. Use the hostname alone, without a scheme or path. Restart the menu app. The presence of this file selects the Away setup panel. No listener starts until local approval.
+
+Run `cd Host && go test -race ./... && go vet ./...`. The transport tests use an isolated local service by default. With the real listener stopped, set `POCKETDIVE_TEST_CONFIG` to the absolute configuration path and run `go test -count=1 -v ./away` from Host to exercise both paths on your own deployment with synthetic bytes.

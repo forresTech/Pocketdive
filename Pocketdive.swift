@@ -42,6 +42,7 @@ struct Monitor: View {
 }
 struct Home: View {
   @StateObject var link = Link()
+  @State private var statuses: [Data: String] = [:]
   @State var pair = false
   @State var scan = false
   @State var code = ""
@@ -87,6 +88,13 @@ struct Home: View {
       .task {
         #if targetEnvironment(simulator)
           if let s = args.last, let p = Peer(s), p.ip == "127.0.0.1" { link.connect(p) }
+          #if DEBUG
+          let demo = FileManager.default.temporaryDirectory.appendingPathComponent("synthetic-invite")
+          if let s = try? String(contentsOf: demo, encoding: .utf8), let p = Peer(s), p.name == "Test Mac" {
+            try? FileManager.default.removeItem(at: demo)
+            link.connect(p)
+          }
+          #endif
         #endif
       }
   }
@@ -105,7 +113,7 @@ struct Home: View {
         Button("Enter manually") { scan = false }
       } else {
         Text(
-          "On your Mac, choose iPhone app in Pocketdive, enable Private sharing, then choose Pair iPhone app. Use the same Wi-Fi or a private VPN."
+          "Open Pocketdive in the Mac menu bar. Turn on Away access, then choose Pair iPhone. Scan once to connect over Wi-Fi or mobile data."
         )
         .foregroundStyle(.secondary)
         if DataScannerViewController.isSupported {
@@ -125,7 +133,7 @@ struct Home: View {
               .padding().background(panel, in: .capsule)
           }
         }
-        SecureField("Paste R1 invitation", text: $code).autocorrectionDisabled()
+        SecureField("Paste private invitation", text: $code).autocorrectionDisabled()
           .textInputAutocapitalization(.never).padding().background(
             panel, in: .rect(cornerRadius: 14))
         if let p = Peer(code) {
@@ -140,7 +148,7 @@ struct Home: View {
             ).foregroundStyle(ink)
           }
         } else if !code.isEmpty {
-          Text("Use a private R1 invitation here. For a browser QR, scan it with your iPhone camera and open Safari.").foregroundStyle(.orange)
+          Text("Use a private invitation here. For a browser QR, scan it with your iPhone camera and open Safari.").foregroundStyle(.orange)
         }
         Spacer()
       }
@@ -176,7 +184,7 @@ struct Home: View {
                 Monitor(i: 1)
               }.padding(.top, 8)
               Text("Connect your first computer").font(.title3.bold())
-              Text("Connect over Wi-Fi or a private VPN to see your computer and talk to it.")
+              Text("Pair once to see your Mac and talk to Skydive over Wi-Fi or 5G.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center).padding(
                   .horizontal, 14)
             }.padding(.bottom, 20)
@@ -191,13 +199,27 @@ struct Home: View {
                   Text(p.name).font(.headline).lineLimit(2)
                   Text(p.os == "darwin" ? "macOS" : "Windows").font(.subheadline).foregroundStyle(
                     .secondary)
-                  Text(p.ip).font(.caption.monospacedDigit()).foregroundStyle(ocean)
+                  if p.away {
+                    let state = statuses[p.id] ?? "Checking…"
+                    Label(state, systemImage: "circle.fill").font(.caption.bold())
+                      .foregroundStyle(state == "Online" ? Color.mint : ocean)
+                  } else {
+                    Text(p.ip).font(.caption.monospacedDigit()).foregroundStyle(ocean)
+                  }
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").foregroundStyle(.secondary).font(
                   .footnote.bold())
               }.padding(.horizontal, 16).frame(minHeight: 119).background(
                 panel, in: .rect(cornerRadius: 22))
+            }.task(id: phase) {
+              guard phase == .active, p.away else { return }
+              while !Task.isCancelled {
+                let state = await p.status()
+                guard !Task.isCancelled else { return }
+                statuses[p.id] = state
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+              }
             }.contextMenu { Button("Forget computer", role: .destructive) { remove = p } }
           }
           Button {
@@ -209,7 +231,7 @@ struct Home: View {
           }
         }.padding(.top, 12)
       }
-      Label("Private network · iPhone app", systemImage: "lock.fill").font(.footnote).foregroundStyle(
+      Label("Encrypted · View and voice only", systemImage: "lock.fill").font(.footnote).foregroundStyle(
         .secondary
       ).frame(maxWidth: .infinity).padding()
     }.padding(.horizontal, 20).padding(.top, 10)
@@ -234,6 +256,12 @@ struct Home: View {
               .frame(width: 46, height: 46).background(.black.opacity(0.66), in: Circle())
               .overlay(Circle().stroke(.white.opacity(0.28)))
           }.accessibilityLabel("Close")
+          Spacer()
+          if p.away {
+            Text(link.micState.isEmpty ? (link.route.isEmpty ? "Connecting…" : link.route + " · Mic off") : link.micState)
+              .font(.subheadline.bold()).foregroundStyle(link.speaking ? Color.mint : .white)
+              .padding(.horizontal, 14).padding(.vertical, 9).background(.black.opacity(0.76), in: Capsule())
+          }
           Spacer()
           Button {
             Task { await link.toggle() }

@@ -9,6 +9,7 @@ private let sky = Bundle.main.url(forResource: "sky", withExtension: "webp").fla
 struct Panel: View {
   @ObservedObject var m: Model
   @State private var pair = false
+  @State private var revoke = false
   @State private var settings = false
   @State private var advanced = false
   @State private var terms = false
@@ -22,10 +23,15 @@ struct Panel: View {
       .fixedSize(horizontal: false, vertical: true).background(ink)
       .onDisappear { pair = false; settings = false; advanced = false; terms = false; accessHelp = false }
       .onChange(of: m.running) { _, _ in pair = false }
+      .onChange(of: m.connected) { _, _ in pair = false }
+      .confirmationDialog("Revoke all away invitations?", isPresented: $revoke) {
+        Button("Revoke and create new code", role: .destructive) { m.share(true, replacing: true) }
+      } message: { Text("Previously paired phones will need to scan the new code.") }
       .task {
         while !Task.isCancelled && !m.testMode {
           do { try await Task.sleep(for: .seconds(1)) } catch { return }
-          if !settings && !m.ended && !m.readyForQR { m.checkSetup() }
+          if m.away && (!m.running || !m.accessOK) { m.refresh() }
+          else if !settings && !m.ended && !m.readyForQR { m.checkSetup() }
         }
       }
   }
@@ -47,7 +53,9 @@ struct Panel: View {
           advancedSettings
         } else if settings {
           preferences
-        } else if m.running || m.privateMode {
+        } else if m.away && !m.browser {
+          awayViewer
+        } else if m.running || (m.privateMode && !m.browser) {
           privateViewer
         } else if m.browser || m.connected {
           live
@@ -62,7 +70,7 @@ struct Panel: View {
         } else {
           setup
         }
-        if !settings && !m.ended && !m.notice.isEmpty && (m.connected || m.running) {
+        if !settings && !m.ended && !m.notice.isEmpty && (m.connected || m.running || m.away) {
           Text(m.notice).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
         }
         Divider()
@@ -269,7 +277,44 @@ struct Panel: View {
       Divider()
       Text("Other ways to connect").font(.headline)
       Button("Pair from a browser on this Mac") { m.openPocketdive() }
+      if Model.hasAwayConfig {
+        Button("Use Away access") { m.showAway(); settings = false; advanced = false }
+      }
       Button("Use the private iPhone app") { m.privateSharing(true); settings = false; advanced = false }
+    }
+  }
+
+  @ViewBuilder private var awayViewer: some View {
+    HStack {
+      heading("Away access", "iphone.radiowaves.left.and.right")
+      Spacer()
+      Text(m.awayStatus).foregroundStyle(m.running ? Color.mint : .secondary)
+      if m.running {
+        Toggle("Away access", isOn: Binding(get: { m.running }, set: { m.share($0) })).labelsHidden()
+      }
+    }
+    if pair, !m.connected, let qr = m.qr {
+      code(qr).frame(maxWidth: .infinity)
+      detail("Scan in Pocketdive on your iPhone. Anyone with this code can view your Mac and give Skydive voice commands.")
+      Button("Done") { pair = false }
+    } else if m.connected {
+      Text("iPhone connected · " + m.delay)
+      meter
+      action("Stop sharing", "stop.circle") { m.share(false) }
+    } else {
+      detail("A paired iPhone can view your main display and talk to Skydive over Wi-Fi or 5G. Locking ends the session. Sharing resumes when you unlock.")
+      if !m.screenOK { action("Allow Screen Recording", "display") { m.permissions(false) } }
+      else if !m.accessOK { action("Allow Accessibility for voice", "mic") { m.permissions(true) } }
+      else if !m.driver { detail("BlackHole 2ch is required for voice.") }
+      else if !m.autoListen || !m.automatic { detail("Enable both voice settings under Advanced.") }
+      if m.running {
+        action("Pair iPhone", "qrcode") { pair = true }.disabled(m.qr == nil)
+        detail("After the first scan, tap your Mac in the app. Tap the mic to start Skydive.")
+      } else if m.screenOK {
+        action("Turn on Away access", "antenna.radiowaves.left.and.right") { m.share(true) }
+          .disabled(m.child != nil)
+        Button("Revoke old invitations and turn on…") { revoke = true }
+      }
     }
   }
 

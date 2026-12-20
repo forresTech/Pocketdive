@@ -49,9 +49,12 @@ type Event struct {
 	Text string
 }
 type Host struct {
-	token string
-	demo  bool
-	busy  atomic.Bool
+	token   string
+	demo    bool
+	busy    atomic.Bool
+	relayed atomic.Bool
+	updates chan string
+	visible chan struct{}
 }
 
 var panel bool
@@ -69,8 +72,7 @@ func check(err error) {
 		log.Fatal(err)
 	}
 }
-func identity(demo, reset bool) Identity {
-	const service = "local.pocketdive.host"
+func identity(demo, reset bool, service string) Identity {
 	var id Identity
 	if !demo && !reset {
 		s, e := keyring.Get(service, "identity")
@@ -100,11 +102,14 @@ func identity(demo, reset bool) Identity {
 	}
 	return id
 }
+
 func main() {
 	address := flag.String("ip", "", "Private IPv4 address of this computer")
 	pair := flag.Bool("pair", false, "Show the private pairing QR code")
 	reset := flag.Bool("reset", false, "Replace identity and revoke all phones")
 	demo := flag.Bool("demo", false, "Loopback simulator with synthetic frames and no desktop permissions")
+	demoConfig := flag.String("demo-config", "", "Synthetic rendezvous configuration")
+	remote := flag.Bool("away", false, "Menu-managed internet sharing")
 	flag.BoolVar(&panel, "panel", false, "Private menu bar pipe")
 	webVoice := flag.Bool("web-voice", false, "A single approved browser audio session on loopback")
 	syncVoice := flag.Bool("sync-voice", false, "Confirm Skydive microphone state through the Mac app")
@@ -123,16 +128,19 @@ func main() {
 		check(runWebVoice(*demo))
 		return
 	}
-	if panel {
+	if panel && !*remote {
 		// The app owns this helper. Exit if its control pipe disappears.
 		go func() { io.Copy(io.Discard, os.Stdin); os.Exit(0) }()
 	}
-	if *demo {
+	if *remote && !panel {
+		return
+	}
+	if *demo || *remote {
 		*address = "127.0.0.1"
 	}
 	ip := net.ParseIP(*address)
 	_, vpn, _ := net.ParseCIDR("100.64.0.0/10")
-	if ip.To4() == nil || !(*demo || ip.IsPrivate() || vpn.Contains(ip)) {
+	if ip.To4() == nil || !(*demo || *remote || ip.IsPrivate() || vpn.Contains(ip)) {
 		fmt.Println("Specify -ip and a private address assigned to this machine. Available addresses:")
 		addrs, _ := net.InterfaceAddrs()
 		for _, a := range addrs {
@@ -143,10 +151,18 @@ func main() {
 		}
 		return
 	}
-	id := identity(*demo, *reset)
+	service := "local.pocketdive.host"
+	port := "49721"
+	var cfg awayConfig
+	if *remote {
+		service = "local.pocketdive.away"
+		port = "0"
+		cfg = loadAway(*demo, *demoConfig)
+	}
+	id := identity(*demo, *reset, service)
 	key, e := x509.ParseECPrivateKey(id.Key)
 	check(e)
-	addr := net.JoinHostPort(ip.String(), "49721")
+	addr := net.JoinHostPort(ip.String(), port)
 	ln, e := tls.Listen("tcp4", addr, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{{Certificate: [][]byte{id.Cert}, PrivateKey: key}}})
 	check(e)
 	name, _ := os.Hostname()
@@ -156,7 +172,11 @@ func main() {
 	}
 	if *pair || *demo || panel {
 		sum := sha256.Sum256(id.Cert)
-		invite := strings.Join([]string{"R1", ip.String(), runtime.GOOS, b64.EncodeToString([]byte(name)), b64.EncodeToString(sum[:]), id.Token}, ":")
+		version, endpoint := "R1", ip.String()
+		if *remote {
+			version, endpoint = "R2", cfg.Domain
+		}
+		invite := strings.Join([]string{version, endpoint, runtime.GOOS, b64.EncodeToString([]byte(name)), b64.EncodeToString(sum[:]), id.Token}, ":")
 		if !*demo && !panel {
 			q, e := qr.New(invite, qr.Medium)
 			check(e)
@@ -170,7 +190,15 @@ func main() {
 		}
 	}
 	log.Println("Pocketdive on", addr, "· Ctrl+C to stop")
-	srv := http.Server{Handler: &Host{token: id.Token, demo: *demo}, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
+	host := &Host{token: id.Token, demo: *demo}
+	if *remote {
+		host.updates = make(chan string, 8)
+		if !*demo {
+			host.visible = make(chan struct{}, 1)
+		}
+		go host.serveAway(cfg, ln.Addr().String())
+	}
+	srv := http.Server{Handler: host, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
 	check(srv.Serve(ln))
 }
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -191,8 +219,22 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer c.Close()
 	if panel {
 		addr, _, _ := net.SplitHostPort(r.RemoteAddr)
+		// Do not capture the pairing popover. Wait for the local menu to hide it.
+		if h.visible != nil {
+			select {
+			case <-h.visible:
+			default:
+			}
+		}
 		emit("session", addr)
 		defer emit("session", "-")
+		if h.visible != nil {
+			select {
+			case <-h.visible:
+			case <-time.After(5 * time.Second):
+				return
+			}
+		}
 		c.SetPongHandler(func(v string) error {
 			if len(v) == 8 {
 				ms := time.Since(time.Unix(0, int64(binary.BigEndian.Uint64([]byte(v))))).Milliseconds()
@@ -216,7 +258,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.SetWriteDeadline(time.Now().Add(3 * time.Second))
 		return c.WriteMessage(t, data)
 	}
-	fail := func(s string) { send(websocket.TextMessage, []byte(s)) }
+	sendText := func(s string) { send(websocket.TextMessage, []byte(s)) }
 	// Keep screen capture off the microphone path.
 	frames := make(chan struct{}, 1)
 	done := make(chan struct{})
@@ -225,10 +267,20 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer close(joined)
 		var next, ping time.Time
+		var last []byte
+		if h.updates != nil {
+			route := "direct"
+			if h.relayed.Load() {
+				route = "relay"
+			}
+			sendText(route)
+		}
 		for {
 			select {
 			case <-done:
 				return
+			case msg := <-h.updates:
+				sendText(msg)
 			case <-frames:
 				if d := time.Until(next); d > 0 {
 					time.Sleep(d)
@@ -238,7 +290,11 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					return
 				default:
 				}
-				next = time.Now().Add(time.Second / 15)
+				fps := 15
+				if h.relayed.Load() {
+					fps = 4
+				}
+				next = time.Now().Add(time.Second / time.Duration(fps))
 				if panel && time.Now().After(ping) {
 					ping = time.Now().Add(2 * time.Second)
 					stamp := binary.BigEndian.AppendUint64(nil, uint64(time.Now().UnixNano()))
@@ -255,9 +311,19 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 				if len(b) == 0 {
 					emit("error", "screen")
-					fail("Screen unavailable. Check screen recording access and restart the host.")
+					sendText("Screen unavailable. Check screen recording access and restart the host.")
 					c.Close()
 					return
+				}
+				if h.updates != nil {
+					if bytes.Equal(last, b) {
+						if send(websocket.TextMessage, []byte("same")) != nil {
+							c.Close()
+							return
+						}
+						continue
+					}
+					last = b
 				}
 				if send(websocket.BinaryMessage, b) != nil {
 					c.Close()
@@ -267,14 +333,23 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	speaking := false
-	var meter time.Time
+	var meter, lastAudio time.Time
 	for {
 		c.SetReadDeadline(time.Now().Add(8 * time.Second))
 		k, data, e := c.ReadMessage()
 		if e != nil {
 			return
 		}
+		if speaking && h.updates != nil && time.Since(lastAudio) > 3*time.Second {
+			if !h.demo {
+				stopAudio()
+			}
+			speaking = false
+			emit("voice", 0)
+			sendText("Audio interrupted. Unmute to try again.")
+		}
 		if k == websocket.BinaryMessage {
+			lastAudio = time.Now()
 			if !speaking {
 				continue
 			}
@@ -286,7 +361,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				speaking = false
 				emit("voice", 0)
 				emit("error", "audio")
-				fail("Audio unavailable. Check your virtual cable.")
+				sendText("Audio unavailable. Check your virtual cable.")
 			} else if panel && time.Since(meter) > 75*time.Millisecond {
 				meter = time.Now()
 				emit("peak", audioPeak(data))
@@ -312,6 +387,10 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			default:
 			}
 		case "mic":
+			if speaking {
+				continue
+			}
+			lastAudio = time.Now()
 			speaking = true
 			emit("voice", 1)
 		case "mute":

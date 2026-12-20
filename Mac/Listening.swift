@@ -76,7 +76,15 @@ import Carbon
     }
     start(remote: false)
   }
-  func start(remote: Bool) {
+  // The phone never supplies an application name, path, key or command.
+  static var skydiveURL: URL? {
+    guard let parent = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex")
+      ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.chat") else { return nil }
+    let url = parent.appendingPathComponent("Contents/Resources/Skydive.app")
+    return Bundle(url: url)?.bundleIdentifier == "com.openai.sky.dive" ? url : nil
+  }
+
+  func start(remote: Bool, launchIfNeeded: Bool = false) {
     work?.cancel()
     stopping = false
     listening = false
@@ -98,6 +106,19 @@ import Carbon
           return
         }
       }
+      if remote && launchIfNeeded,
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.sky.dive").isEmpty,
+        let url = Self.skydiveURL {
+        let options = NSWorkspace.OpenConfiguration()
+        options.activates = false
+        _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: options)
+        for _ in 0..<32 {
+          guard !Task.isCancelled else { return }
+          if button() != nil { break }
+          try? await Task.sleep(for: .milliseconds(125))
+        }
+      }
+      guard !Task.isCancelled else { return }
       guard
         !NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.sky.dive")
           .isEmpty
@@ -116,6 +137,10 @@ import Carbon
       var requested = false
       for _ in 0..<40 {
         guard !Task.isCancelled else { return }
+        if remote && (Inputs.cable == nil || Inputs.current != Inputs.cable) {
+          report?("Phone microphone disconnected. Check your Mac input.")
+          return
+        }
         if let (state, b) = button() {
           if state == .stop {
             listening = true

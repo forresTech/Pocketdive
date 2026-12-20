@@ -1,5 +1,7 @@
 # Pocketdive
 
+> **This fork adds [Away access](AWAY.md).** Pair once in the native iPhone app and reconnect over Wi-Fi or mobile data. The internet invitation is reusable. Keep it private. The original browser and local network modes are described below.
+
 **Skydive in your pocket.** Scan the Mac menu’s QR code, enter the six digits from your phone on your Mac and see your displays in your phone browser. Talk to Skydive or show it what your phone camera sees. Touch gestures stay on your phone.
 
 Pocketdive is free and open source under [GPL-3.0-only](LICENSE). The [GitHub repository](https://github.com/Samraaj/Pocketdive) and [source ZIP](https://pocketdive.ai/source/Pocketdive-source.zip) include the Mac menu app, phone website, pairing service, Go host and optional native iPhone viewer. [Verify the ZIP](HANDOFF.md#1-get-a-working-tree).

@@ -8,6 +8,23 @@ import VisionKit
 struct Peer: Codable, Identifiable, Equatable {
   var name: String, ip: String, os: String, pin: Data, secret: String
   var id: Data { pin }
+  var away: Bool { IPv4Address(ip) == nil }
+
+  func status() async -> String {
+    guard away, let url = URL(string: "https://"+ip+"/status") else { return "Local network" }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+    let ticket = SHA256.hash(data: Data(("pocketdive/status/"+secret).utf8))
+    request.setValue(ticket.map { String(format: "%02x", $0) }.joined(), forHTTPHeaderField: "Authorization")
+    do {
+      let (_, response) = try await URLSession.shared.data(for: request)
+      switch (response as? HTTPURLResponse)?.statusCode {
+      case 204: return "Online"
+      case 409: return "In use"
+      case 404: return "Offline"
+      default: return "Unavailable"
+      }
+    } catch { return "Unreachable" }
+  }
   init?(_ invitation: String) {
     let a = invitation.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: ":")
     func decode(_ s: String) -> Data? {
@@ -15,7 +32,8 @@ struct Peer: Codable, Identifiable, Equatable {
         base64Encoded: s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(
           of: "_", with: "/") + String(repeating: "=", count: (4 - s.count % 4) % 4))
     }
-    guard a.count == 6, a[0] == "R1", IPv4Address(a[1]) != nil,
+    guard a.count == 6, (a[0] == "R1" && IPv4Address(a[1]) != nil) ||
+      (a[0] == "R2" && a[1].wholeMatch(of: #/^[a-z0-9][a-z0-9.-]{1,240}[.][a-z]{2,24}$/#) != nil),
       ["darwin", "windows"].contains(a[2]),
       let label = decode(a[3]), let name = String(data: label, encoding: .utf8), !name.isEmpty,
       let p = decode(a[4]), p.count == 32, decode(a[5])?.count == 32, a[5].count == 43
@@ -128,6 +146,9 @@ final class Voice {
   @Published var image: UIImage?
   @Published var alert = ""
   @Published var speaking = false
+  @Published var route = ""
+  @Published var micState = ""
+  private var micTimeout: Task<Void, Never>?
   private var task: URLSessionWebSocketTask?
   private var session: URLSession?
   private var voice: Voice?
@@ -144,21 +165,24 @@ final class Voice {
   }
   func add(_ text: String) {
     guard let p = Peer(text) else {
-      alert = "Invalid invitation. Scan the host QR or paste the entire R1 code."
+      alert = "Invalid invitation. Scan the host QR or paste the entire private code."
       return
     }
     save(list.filter { $0.id != p.id } + [p])
   }
   func connect(_ p: Peer) {
     close()
+    let port = p.away ? PocketConnect(p.ip, p.secret) : 49721
+    guard port > 0 else { alert = "Unable to start the connection."; return }
+    let host = p.away ? "127.0.0.1" : p.ip
     selected = p
     last = Date()
     let config = URLSessionConfiguration.ephemeral
-    config.timeoutIntervalForRequest = 8
+    config.timeoutIntervalForRequest = 18
     config.urlCredentialStorage = nil
     let s = URLSession(configuration: config, delegate: Pin(p.pin), delegateQueue: nil)
     session = s
-    var req = URLRequest(url: URL(string: "wss://" + p.ip + ":49721/session")!)
+    var req = URLRequest(url: URL(string: "wss://" + host + ":\(port)/session")!)
     req.setValue("Bearer " + p.secret, forHTTPHeaderField: "Authorization")
     let t = s.webSocketTask(with: req)
     task = t
@@ -167,7 +191,7 @@ final class Voice {
     timeout = Task {
       while task === t {
         try? await Task.sleep(for: .seconds(1))
-        if task === t && Date().timeIntervalSince(last) > 10 {
+        if task === t && Date().timeIntervalSince(last) > (image == nil ? 20 : 10) {
           close()
           alert = "Connection timed out. Check your network and host."
         }
@@ -185,6 +209,22 @@ final class Voice {
             last = Date()
             send(.frame)
           case .string(let message):
+            switch message {
+            case "direct": route = "Direct"; continue
+            case "relay": route = "Relay"; continue
+            case "same": last = Date(); send(.frame); continue
+            case "listening":
+              if speaking { micTimeout?.cancel(); micState = "Skydive is listening" }
+              continue
+            case "muted":
+              if !speaking { micState = "Mic off" }
+              continue
+            case "unknown": if !speaking { micState = "Check Skydive’s mic" }; continue
+            case "unavailable":
+              if speaking { mute(); alert = "Skydive couldn’t start. Check the Mac’s voice setup." }
+              continue
+            default: break
+            }
             if message.hasPrefix("Audio") { mute() }
             if message.hasPrefix("Screen") { close() }
             alert = message
@@ -216,6 +256,8 @@ final class Voice {
     session?.invalidateAndCancel()
     session = nil
     image = nil
+    route = ""
+    micState = ""
     selected = nil
   }
   func toggle() async {
@@ -225,7 +267,7 @@ final class Voice {
     }
     guard let t = task else { return }
     let allowed = await AVAudioApplication.requestRecordPermission()
-    guard t === task, !speaking else { return }
+    guard t === task, !speaking, UIApplication.shared.applicationState == .active else { return }
     guard allowed else {
       alert = "Allow microphone access in iPhone Settings."
       return
@@ -236,12 +278,21 @@ final class Voice {
     do {
       try v.start(t)
       speaking = true
+      if selected?.away == true {
+        micState = "Starting Skydive…"
+        micTimeout = Task {
+          do { try await Task.sleep(for: .seconds(18)) } catch { return }
+          if speaking && task === t { mute(); alert = "Skydive didn’t confirm listening. The phone mic is off." }
+        }
+      }
     } catch {
       mute()
       alert = "Microphone unavailable."
     }
   }
   func mute() {
+    micTimeout?.cancel()
+    if speaking && selected?.away == true { micState = "Phone muted" }
     if let v = voice {
       v.stop()
       voice = nil
@@ -261,7 +312,7 @@ struct Scan: UIViewControllerRepresentable {
       allItems: [RecognizedItem]
     ) {
       for item in addedItems {
-        if !consumed, case .barcode(let b) = item, let s = b.payloadStringValue, s.hasPrefix("R1:")
+        if !consumed, case .barcode(let b) = item, let s = b.payloadStringValue, s.hasPrefix("R1:") || s.hasPrefix("R2:")
         {
           consumed = true
           dataScanner.stopScanning()

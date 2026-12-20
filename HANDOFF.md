@@ -1,5 +1,7 @@
 # Pocketdive 0.5.3 · Developer handoff
 
+> **This fork adds [Away access](AWAY.md).** Pair once in the native iPhone app and reconnect over Wi-Fi or mobile data. The internet invitation is reusable. Keep it private. The original browser and local network modes are described below.
+
 Start with the [Mac menu](README.md). The phone browser handles viewing, the camera and the microphone on iPhone. The menu app owns the WebRTC session, display list, floating camera and voice routing. The native iPhone viewer is optional. [Connection paths](ARCHITECTURE.md) explains the differences.
 
 ## 1. Get a working tree

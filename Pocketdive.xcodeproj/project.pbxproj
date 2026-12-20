@@ -83,6 +83,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = BAD988BB160FD7B99AE64171 /* Build configuration list for PBXNativeTarget "Pocketdive" */;
 			buildPhases = (
+                D41C5AC0707500000000FFFF /* Build transport */,
 				B7DE43F801354D26375445D6 /* Sources */,
 				8619BBFED9F7F38A900A552D /* Frameworks */,
 				11CDBBB1A52FDAADBF23F6CF /* Resources */,
@@ -137,6 +138,20 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+        D41C5AC0707500000000FFFF /* Build transport */ = {
+            isa = PBXShellScriptBuildPhase;
+            buildActionMask = 2147483647;
+            files = ();
+            inputPaths = ("$(SRCROOT)/scripts/ios-transport.sh","$(SRCROOT)/Host/away/away.go","$(SRCROOT)/Host/mobile/main.go","$(SRCROOT)/Host/go.mod","$(SRCROOT)/Host/go.sum");
+            name = "Build transport";
+            outputPaths = ("$(BUILT_PRODUCTS_DIR)/libPocket.a");
+            runOnlyForDeploymentPostprocessing = 0;
+            shellPath = /bin/bash;
+            shellScript = "bash scripts/ios-transport.sh";
+        };
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		B7DE43F801354D26375445D6 /* Sources */ = {
@@ -273,6 +288,9 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
+                ENABLE_USER_SCRIPT_SANDBOXING = NO;
+                SWIFT_OBJC_BRIDGING_HEADER = Transport.h;
+                OTHER_LDFLAGS = ("$(inherited)", "-lPocket", "-framework", Security, "-framework", CoreFoundation, "-framework", Foundation, "-lresolv");
 				CURRENT_PROJECT_VERSION = 4;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
@@ -294,6 +312,9 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
+                ENABLE_USER_SCRIPT_SANDBOXING = NO;
+                SWIFT_OBJC_BRIDGING_HEADER = Transport.h;
+                OTHER_LDFLAGS = ("$(inherited)", "-lPocket", "-framework", Security, "-framework", CoreFoundation, "-framework", Foundation, "-lresolv");
 				CURRENT_PROJECT_VERSION = 4;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;

@@ -53,7 +53,14 @@ func makeCode(_ invitation: String) -> NSImage? {
   private var submitted = false
   @Published var recovering = false
   private var activeSession: NSObjectProtocol?
+  static var hasAwayConfig: Bool {
+    let path = URL.applicationSupportDirectory.appending(path: "Pocketdive/away.json")
+    return FileManager.default.fileExists(atPath: path.path)
+  }
   @Published var privateMode = false
+  @Published var away = false
+  @Published var awayStatus = "Offline"
+  var resumeAway = false
   @Published var screenOK = false
   @Published var accessOK = false
   private var permissionWait: Task<Void, Never>?
@@ -122,7 +129,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     {
       notice = ""
     }
-    if !running && !browser { address = privateAddress() ?? "No private network" }
+    if !running && !browser && !away { address = privateAddress() ?? "No private network" }
   }
   func openSkydiveSetup() {
     if let chat = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex")
@@ -186,8 +193,17 @@ func makeCode(_ invitation: String) -> NSImage? {
   }
   func privateSharing(_ active: Bool) {
     if pocket && !connected { stop() }
+    away = false
     privateMode = active
     if !active { startPocket() }
+  }
+  func showAway() {
+    if pocket && !connected { stop() }
+    guard child == nil else { return }
+    privateMode = true
+    away = true
+    viewOnly = false
+    refresh()
   }
   func installDriver() {
     // Local consent only. No launch, web URL or remote message calls this action.
@@ -270,7 +286,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     }
   }
   func feedback(_ line: String) {
-    guard pocket, connected, !recovering, !viewOnly, !testMode, let input else { return }
+    guard (pocket || (away && running)), connected, !recovering, !viewOnly, !testMode, let input else { return }
     try? input.fileHandleForWriting.write(contentsOf: Data((line + "\n").utf8))
   }
   private func finishListening() {
@@ -279,6 +295,7 @@ func makeCode(_ invitation: String) -> NSImage? {
       guard let self, !voice else { return }
       // Do not expose the physical Mac mic to a listener that may still be on.
       if confirmed { Inputs.restore() }
+      if away { feedback(confirmed ? "muted" : "unknown") }
       if let id = stopRequest {
         stopRequest = nil
         feedback((confirmed ? "stopped " : "unknown ") + id)
@@ -324,18 +341,28 @@ func makeCode(_ invitation: String) -> NSImage? {
     }
     qr = nil
     running = false
+    awayStatus = "Offline"
     browser = false
     webReady = false
     if let prompt { NSApp.abortModal(); prompt.window.close() }
     clearSession()
   }
-  func share(_ on: Bool) {
+  func share(_ on: Bool, replacing: Bool = false) {
+    resumeAway = false
     notice = ""
     guard on else {
       stop()
       return
     }
     guard child == nil else { return }
+    if away && !testMode {
+      viewOnly = false
+      refresh()
+      guard screenOK else { notice = "Allow Screen Recording first."; return }
+      awayStatus = "Connecting…"
+      launch(["-panel", "-away"] + (replacing ? ["-reset"] : []))
+      return
+    }
     guard let ip = testMode ? "127.0.0.1" : privateAddress() else {
       notice = "Connect to a private network and try again."
       return
@@ -454,6 +481,14 @@ func makeCode(_ invitation: String) -> NSImage? {
       }
     case "web": webReady = browser && value == "ready"
     case "confirm": confirmBrowser(value)
+    case "away":
+      guard away else { return }
+      switch value {
+      case "online": awayStatus = "Online"
+      case "direct": awayStatus = "Direct"
+      case "relay": awayStatus = "Relay"
+      default: awayStatus = "Reconnecting…"
+      }
     case "ready":
       guard !browser else { return }
       qr = makeCode(value)
@@ -481,19 +516,31 @@ func makeCode(_ invitation: String) -> NSImage? {
             catch { self.stop() }
           }
         }
-        if !testMode && (pocket || browser) && activeSession == nil {
+        if away && running {
+          closePopover?()
+          let owner = child
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            guard self.child === owner, self.away, self.connected, !self.popoverOpen else { return }
+            self.feedback("visible")
+          }
+        }
+        if !testMode && (pocket || browser || away) && activeSession == nil {
           activeSession = ProcessInfo.processInfo.beginActivity(
             options: [.idleSystemSleepDisabled], reason: "Pocketdive phone session")
         }
-        peer = browser || pocket ? "iPhone browser" : "iPhone · " + value
+        peer = away && running ? "Paired iPhone" : (browser || pocket ? "iPhone browser" : "iPhone · " + value)
         connected = true
         updateIcon?()
       }
     case "voice":
+      if away && running && value == "1" && (!automatic || !autoListen || Inputs.cable == nil || !AXIsProcessTrusted()) {
+        feedback("unavailable")
+        return
+      }
       voice = value == "1"
       level = 0
       route()
-      if voice && autoListen && !testMode { listening.start(remote: true) }
+      if voice && autoListen && !testMode { listening.start(remote: true, launchIfNeeded: away && running) }
       updateIcon?()
     case "stop-listening":
       guard pocket, connected, !recovering, !viewOnly, !testMode, !voice, autoListen,
@@ -639,7 +686,12 @@ func makeCode(_ invitation: String) -> NSImage? {
     model.listening.ready = { [weak self] in
       if let self, self.model.voice { self.model.feedback("listening") }
     }
-    model.listening.report = { [weak self] text in self?.model.notice = text }
+    if Model.hasAwayConfig { model.showAway() }
+    model.listening.report = { [weak self] text in
+      guard let m = self?.model else { return }
+      m.notice = text
+      if m.away && m.voice && !text.isEmpty { m.feedback("unavailable") }
+    }
     if !model.listening.register() {
       model.notice = "Control–Option–Space is in use by another app."
     }
@@ -663,6 +715,9 @@ func makeCode(_ invitation: String) -> NSImage? {
     }
     DistributedNotificationCenter.default().addObserver(
       self, selector: #selector(stopBrowser), name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+
+    DistributedNotificationCenter.default().addObserver(
+      self, selector: #selector(resumeAfterUnlock), name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
 
     // Open at login never starts an unattended private listener.
     if !model.browser {
@@ -699,7 +754,12 @@ func makeCode(_ invitation: String) -> NSImage? {
     let target = MenuPlacement.frame(size: window.frame.size, anchor: menuAnchor, visible: menuArea)
     if window.frame != target { window.setFrame(target, display: true) }
   }
+  @objc func resumeAfterUnlock() {
+    guard model.away, model.resumeAway, model.child == nil else { return }
+    model.share(true)
+  }
   @objc func stopBrowser() {
+    if model.away && model.child != nil && !model.browser { model.resumeAway = true }
     model.cancelPermissionWait()
     if model.child != nil { model.stop() }
     pop.performClose(nil)
