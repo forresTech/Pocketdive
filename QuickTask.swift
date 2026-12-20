@@ -86,6 +86,7 @@ struct QuickSettings: View {
   @Published private(set) var recording = false
   weak var viewer: Link?
   private var activity: Activity<QuickActivity>?
+  private var audioActive = false
   private var engine: AVAudioEngine?
   private var recognition: SFSpeechRecognitionTask?
   private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -101,7 +102,15 @@ struct QuickSettings: View {
     return message
   }
 
-  func start() async -> String {
+  // Keep only stage names and system error codes locally. Never store the task or pairing data.
+  private func trace(_ event: String) {
+    let defaults = UserDefaults.standard
+    var events = defaults.stringArray(forKey: "quickDiagnostics") ?? []
+    events.append(event)
+    defaults.set(Array(events.suffix(15)), forKey: "quickDiagnostics")
+  }
+
+  func start(fromControl: Bool = false) async -> String {
     guard !active else { return "A Quick Task is already in progress." }
     guard viewer?.selected == nil else { return note("Disconnect the live viewer first.") }
     guard Self.authorized else { return note("Allow speech and microphone access in Pocketdive Settings.") }
@@ -115,26 +124,58 @@ struct QuickSettings: View {
     active = true
     target = peer
     text = ""
+    trace(fromControl ? "Control" : "App")
+    var stage = "Live Activity"
     do {
-      let state = QuickActivity.ContentState(message: "Listening…", recording: true)
+      let state = QuickActivity.ContentState(message: "Starting…", recording: false)
       let live = try Activity.request(attributes: QuickActivity(),
-        content: .init(state: state, staleDate: Date().addingTimeInterval(32)), pushType: nil)
+        content: .init(state: state, staleDate: Date().addingTimeInterval(34)), pushType: nil)
       activity = live
       let liveID = live.id
       let audio = AVAudioSession.sharedInstance()
-      try audio.setCategory(.record, mode: .measurement, options: [.allowBluetoothHFP])
-      try audio.setActive(true)
-      let input = AVAudioEngine()
-      let source = input.inputNode
-      let format = source.outputFormat(forBus: 0)
-      guard format.sampleRate > 0, format.channelCount > 0 else { throw CocoaError(.featureUnsupported) }
-      let req = SFSpeechAudioBufferRecognitionRequest()
-      req.requiresOnDeviceRecognition = true
-      req.shouldReportPartialResults = true
-      request = req
-      source.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in req.append(buffer) }
-      engine = input
-      try input.start()
+      stage = "Audio setup"
+      // A background control cannot take exclusive audio focus from another app.
+      try audio.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .allowBluetoothHFP])
+      // iOS may still be handing off the microphone as the Live Activity appears.
+      let delays = [150, 350, 650]
+      var attempt = 0
+      let req: SFSpeechAudioBufferRecognitionRequest
+      while true {
+        guard activity?.id == liveID else { return "Cancelled." }
+        guard live.activityState != .dismissed && live.activityState != .ended else {
+          end("Live Activity ended. Nothing sent.")
+          return "Live Activity ended."
+        }
+        do {
+          stage = "Live Activity"
+          guard live.activityState == .active else { throw CocoaError(.featureUnsupported) }
+          stage = "Microphone activation"
+          try audio.setActive(true)
+          audioActive = true
+          stage = "Microphone input"
+          let input = AVAudioEngine()
+          let source = input.inputNode
+          let format = source.outputFormat(forBus: 0)
+          guard format.sampleRate > 0, format.channelCount > 0 else { throw CocoaError(.featureUnsupported) }
+          let stream = SFSpeechAudioBufferRecognitionRequest()
+          stream.requiresOnDeviceRecognition = true
+          stream.shouldReportPartialResults = true
+          request = stream
+          source.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in stream.append(buffer) }
+          engine = input
+          stage = "Recording"
+          try input.start()
+          req = stream
+          break
+        } catch {
+          guard fromControl, attempt < delays.count, Self.authorized else { throw error }
+          trace("Retry \(stage) \((error as NSError).code)")
+          stopAudio()
+          try await Task.sleep(for: .milliseconds(delays[attempt]))
+          attempt += 1
+        }
+      }
+      trace("Listening")
       recording = true
       let started = Date()
       changed = started
@@ -147,8 +188,10 @@ struct QuickSettings: View {
             self.text = words
             self.changed = Date()
           }
-          if error != nil { self.end("Dictation failed. Nothing sent.") }
-          else if final { self.submit() }
+          if let error {
+            self.trace("Dictation \((error as NSError).code)")
+            self.end("Dictation failed. Nothing sent.")
+          } else if final { self.submit() }
         }
       }
       interruption = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification,
@@ -167,10 +210,16 @@ struct QuickSettings: View {
           if elapsed > 30 { end("Task too long. Try a shorter request."); return }
         }
       }
-      return note("Listening…")
+      note("Listening…")
+      await live.update(.init(state: .init(message: "Listening…", recording: true),
+                              staleDate: started.addingTimeInterval(32)))
+      return "Listening…"
     } catch {
-      end("Couldn’t start recording. Check microphone and Live Activities.")
-      return "Couldn’t start recording."
+      let failure = error as NSError
+      trace("\(stage) \(failure.domain) \(failure.code)")
+      let message = "\(stage) failed (\(failure.code)). Nothing sent."
+      end(message)
+      return message
     }
   }
 
@@ -187,7 +236,10 @@ struct QuickSettings: View {
     }
     request?.endAudio()
     request = nil
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    if audioActive {
+      audioActive = false
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
   }
 
   private func keepAlive() {
@@ -268,7 +320,8 @@ enum QuickDelivery {
     request.httpMethod = "POST"
     request.setValue("Bearer " + peer.secret, forHTTPHeaderField: "Authorization")
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.setValue("close", forHTTPHeaderField: "Connection")
+    // Let the phone close after reading the receipt. Early host teardown can
+    // discard buffered response bytes on the direct data channel.
     request.httpBody = try? JSONSerialization.data(withJSONObject: [
       "text": text, "id": UUID().uuidString, "expires": Int(Date().timeIntervalSince1970) + 30
     ])
@@ -278,6 +331,7 @@ enum QuickDelivery {
       case 202: return "Delivered to Mac"
       case 409: return "Mac busy. Nothing sent."
       case 404: return "Update Pocketdive on your Mac."
+      case 504: return "Delivery unconfirmed. Check your Mac."
       case 503: return "Check Skydive and Mac voice setup."
       default: return "Mac declined this task."
       }

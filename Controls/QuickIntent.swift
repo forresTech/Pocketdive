@@ -20,7 +20,7 @@ struct QuickTaskIntent: AudioRecordingIntent, LiveActivityIntent {
     #if POCKETDIVE_EXTENSION
     return .result(dialog: "Open Pocketdive to finish setup.")
     #else
-    let status = await QuickRecorder.shared.start()
+    let status = await QuickRecorder.shared.start(fromControl: true)
     return .result(dialog: IntentDialog(stringLiteral: status))
     #endif
   }
