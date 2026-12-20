@@ -6,6 +6,8 @@ import SwiftUI
   // Exercise the QR gate without asking macOS for a permission or making a room.
   func testSetup() -> Bool {
     guard testMode, child == nil, testStopListening() else { return false }
+    let task = QuickRequest(id: "test", expires: 0, text: "Open Notes")
+    guard task.spoken == "Open Notes. Once you’re done, please close yourself." else { return false }
     let sample = Model()
     sample.testMode = true
     sample.continueWithoutVoice()

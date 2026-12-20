@@ -55,6 +55,7 @@ type Host struct {
 	relayed atomic.Bool
 	updates chan string
 	visible chan struct{}
+	quick   *quickGate
 }
 
 var panel bool
@@ -195,6 +196,7 @@ func main() {
 		host.updates = make(chan string, 8)
 		if !*demo {
 			host.visible = make(chan struct{}, 1)
+			host.quick = &quickGate{issue: func(data string) { emit("quick", data) }, replies: make(chan string, 8), seen: make(map[string]int64)}
 		}
 		go host.serveAway(cfg, ln.Addr().String())
 	}
@@ -202,8 +204,12 @@ func main() {
 	check(srv.Serve(ln))
 }
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/session" || r.Header.Get("Origin") != "" || len(h.token) != 43 || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+h.token)) != 1 {
+	if (r.URL.Path != "/session" && r.URL.Path != "/quick") || r.Header.Get("Origin") != "" || len(h.token) != 43 || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+h.token)) != 1 {
 		http.Error(w, "Unauthorized", 401)
+		return
+	}
+	if r.URL.Path == "/quick" {
+		h.quickTask(w, r)
 		return
 	}
 	if !h.busy.CompareAndSwap(false, true) {

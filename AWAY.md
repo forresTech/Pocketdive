@@ -16,6 +16,18 @@ Unlock Pocketdive with Touch ID, Face ID or your iPhone passcode when you open i
 
 Keep your Mac physically secure, awake and unlocked. Locking or sleeping ends the session. An enabled listener can resume after the local unlock notification. If it stays offline, turn Away access on again. Quitting or restarting requires turning it on locally. No login or lock settings change. To test before leaving, turn off Wi-Fi on your phone, reconnect over cellular, check the feed, speak, mute, disconnect and verify the Mac input was restored.
 
+## Quick Task
+
+Use iPhone build 9 or later and Mac build 14 or later. Open the gear in Pocketdive on your iPhone. Select a default Away Mac, allow the microphone and speech recognition, and enable Live Activities. Add **Pocketdive → Quick Task** in Control Centre or replace a control when customising the Lock Screen. The control requires an unlocked device and starts a Live Activity without requiring the viewer. It uses the phone's on-device speech recognizer, which must be available for the current language.
+
+Speak one short task, then pause for two seconds or press the arrow. Cancel with × before sending. The phone discards empty, overlong or interrupted recordings. It sends the transcript to your selected Mac over the pinned tunnel, without requesting any desktop frames. There is no offline queue. If delivery is uncertain, check the Mac before retrying.
+
+**Delivered to Mac** means the menu app accepted the request. Skydive may still need a permission, a confirmation or help. The Mac speaks the request into BlackHole followed by “Once you’re done, please close yourself.” Other apps using the same input can hear it. Pocketdive then tries to mute Skydive and restores the previous input after confirming mute. For an instance it launched, Pocketdive can also request a normal quit if it observes the task control become enabled and then stay disabled with the mic muted. Missing task controls or a pre-existing instance prevent this fallback. Check Skydive if closing matters for usage.
+
+## Update an existing Mac
+
+Open the signed **Update Pocketdive** app from the update ZIP and choose **Update Pocketdive**. It checks the installed app in Applications, ends the local session, swaps in a newer build from the same publisher, and opens it. Turn Away access back on. Each Mac keeps its own settings and pairing. The updater includes no registration file. To build it, set `POCKETDIVE_SIGNER` and run `bash Updater/build.sh /path/to/Pocketdive.app /path/to/output-directory` with a signed, stapled app and an empty output directory. Notarize and staple the updater before transferring it.
+
 ## Add a second Mac
 
 Use a different host registration key for each Mac. Keep the first Mac’s configuration and pairing intact. In the same relay service, set `SECOND_HOST_SHA256` to the digest of the second registration key, then deploy the two-host relay. Omit the second variable for a single Mac. Removing it and redeploying disables the second registration. A relay restart briefly interrupts connections.

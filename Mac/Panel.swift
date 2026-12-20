@@ -83,7 +83,7 @@ struct Panel: View {
             if !settings { m.opened() }
           } label: {
             Label(settings ? "Back" : "Settings", systemImage: settings ? "chevron.left" : "gearshape")
-          }.buttonStyle(.plain).foregroundStyle(blue).disabled(m.installingMic)
+          }.buttonStyle(.plain).foregroundStyle(blue).disabled(m.installingMic || m.quick != nil)
           Spacer()
           Button("Quit Pocketdive") { NSApp.terminate(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
         }
@@ -296,7 +296,9 @@ struct Panel: View {
         Toggle("Away access", isOn: Binding(get: { m.running }, set: { m.share($0) })).labelsHidden()
       }
     }
-    if pair, !m.connected, let qr = m.qr {
+    if m.quick != nil {
+      action("Cancel voice handoff", "mic.slash") { m.stopQuick("Quick Task cancelled.") }
+    } else if pair, !m.connected, let qr = m.qr {
       code(qr).frame(maxWidth: .infinity)
       detail("Scan in Pocketdive on your iPhone. Anyone with this code can view your Mac and give Skydive voice commands.")
       Button("Done") { pair = false }

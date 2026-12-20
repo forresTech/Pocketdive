@@ -57,7 +57,7 @@ Follow [the Cloudflare setup](Web/README.md#cloudflare-turn) once per beta Mac. 
 
 ## 4. Optional native iPhone app
 
-Open `Pocketdive.xcodeproj` in Xcode. Add your Apple Account under Xcode Settings → Apple Accounts. In the Pocketdive target’s Signing & Capabilities panel choose your team, keep automatic signing on and replace the placeholder bundle identifier with a unique identifier you control. Keep that identifier stable for subsequent updates. No original developer profile or signing key is needed.
+Open `Pocketdive.xcodeproj` in Xcode. Add your Apple Account under Xcode Settings → Apple Accounts. In the Pocketdive target’s Signing & Capabilities panel choose your team, keep automatic signing on and set the project setting `POCKETDIVE_ID` to a unique identifier you control. Use the same team for PocketdiveControls with its derived `.controls` suffix. Keep that identifier stable for subsequent updates. No original developer profile or signing key is needed.
 
 Pair the iPhone in Xcode Device Hub. On iOS 27 with Xcode 27, try Pair Nearby Device on the same Wi-Fi. A cable also works. Enable Developer Mode, confirm trust on the phone, select the physical phone as the run destination, and press Command-R. If iOS requests developer trust, verify the identity under Settings → General → VPN & Device Management. Personal-team installs may need periodic re-signing.
 
@@ -71,6 +71,7 @@ Pair the iPhone in Xcode Device Hub. On iOS 27 with Xcode 27, try Pair Nearby De
 | Talk | Tap the crossed-out mic. Grant phone microphone access. Verify BlackHole becomes Mac input, the meter moves during speech and Skydive says Listening. Try a harmless command such as “Open Notes.” |
 | Mute | Mute on the phone and check Skydive reports muted. Verify the prior physical input returns. Repeat by closing the session while live. Check manually if Skydive's button cannot be located. |
 | Shortcut | Control–Option–Space on an external iPhone keyboard toggles Talk in a session. The same shortcut on the Mac toggles Skydive on its current input. It cannot activate the phone microphone. |
+| Quick Task | Choose the default Away Mac in Settings. Use the Lock Screen and Control Centre controls separately. Verify cancel, no speech, a harmless task, busy and offline states, the exact spoken suffix, mute and input restoration. Check whether completion is observable before reporting automatic quit. |
 | Disconnect | X closes the session. Backgrounding disconnects private R1 sessions and muted Away sessions. |
 | Away voice | Unmute, wait for Listening and switch apps for 30 seconds. Check that voice continues and screen requests pause. Return and authenticate to resume viewing. Repeat, cancel authentication and tap End voice session. Verify that the phone mic stops and the Mac input is restored. |
 

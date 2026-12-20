@@ -83,6 +83,8 @@ func makeCode(_ invitation: String) -> NSImage? {
   @Published var running = false
   @Published var connected = false
   let listening = Listening()
+  @Published var quick: QuickSpeech?
+  var closeWatch: Task<Void, Never>?
   private var stopRequest: String?
   @Published var autoListen = UserDefaults.standard.object(forKey: "autoListen") as? Bool ?? true {
     didSet {
@@ -317,6 +319,8 @@ func makeCode(_ invitation: String) -> NSImage? {
     updateTooltip?()
   }
   func stop() {
+    closeWatch?.cancel()
+    stopQuick("Quick Task cancelled.")
     rotate?.cancel()
     rotate = nil
     pairing = false
@@ -496,7 +500,9 @@ func makeCode(_ invitation: String) -> NSImage? {
       if !testMode && !CGPreflightScreenCaptureAccess() {
         notice = "Allow Screen Recording in Settings to share the Mac’s display."
       }
+    case "quick": receiveQuick(value)
     case "session":
+      closeWatch?.cancel()
       if value == "-" {
         if pocket { ended = true }
         clearSession()
@@ -683,11 +689,17 @@ func makeCode(_ invitation: String) -> NSImage? {
       return
     }
     model.listening.ready = { [weak self] in
-      if let self, self.model.voice { self.model.feedback("listening") }
+      guard let self else { return }
+      if let job = self.model.quick { self.model.speakQuick(job) }
+      else if self.model.voice { self.model.feedback("listening") }
     }
     if Model.hasAwayConfig { model.showAway() }
     model.listening.report = { [weak self] text in
       guard let m = self?.model else { return }
+      if m.quick != nil {
+        if !text.isEmpty { m.stopQuick(text) }
+        return
+      }
       m.notice = text
       if m.away && m.voice && !text.isEmpty { m.feedback("unavailable") }
     }

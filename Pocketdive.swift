@@ -46,6 +46,7 @@ private struct AppLock: View {
         }.padding(28)
       }
     }
+    .onAppear { QuickRecorder.shared.viewer = link }
     .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
       if note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue {
         link.mute()
@@ -131,6 +132,7 @@ struct Monitor: View {
 struct Home: View {
   @ObservedObject var link: Link
   @State private var statuses: [Data: String] = [:]
+  @State private var settings = false
   @State var pair = false
   @State var scan = false
   @State var code = ""
@@ -143,6 +145,10 @@ struct Home: View {
       if let p = link.selected { session(p) } else { devices }
       if phase != .active { ink.ignoresSafeArea() }
     }.buttonStyle(.plain).tint(ocean)
+      .sheet(isPresented: $settings) {
+        QuickSettings(peers: link.list.filter { $0.away && $0.os == "darwin" })
+          .opacity(phase == .active ? 1 : 0)
+      }
       .sheet(
         isPresented: $pair,
         onDismiss: {
@@ -277,7 +283,14 @@ struct Home: View {
   }
   func computers(roomy: Bool) -> some View {
     VStack(alignment: .leading, spacing: 16) {
-      Text("Computers").font(.largeTitle.bold()).tracking(-1)
+      HStack {
+        Text("Computers").font(.largeTitle.bold()).tracking(-1)
+        Spacer()
+        Button { settings = true } label: {
+          Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44)
+            .background(panel, in: Circle())
+        }.accessibilityLabel("Settings")
+      }
       if link.list.isEmpty {
         VStack(spacing: 20) {
           HStack(spacing: 6) {

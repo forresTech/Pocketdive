@@ -66,6 +66,22 @@ import Security
     return nil
   }
 
+  // A positive enabled-to-disabled transition on a task action is the
+  // only completion signal we use. Never press the task's Stop command.
+  func taskRunning() -> Bool? {
+    guard let root = skydiveRoot(), let bar = attr(root, kAXMenuBarAttribute) else { return nil }
+    func children(_ item: AXUIElement) -> [AXUIElement] {
+      attr(item, kAXChildrenAttribute) as? [AXUIElement] ?? []
+    }
+    let menus = children(bar as! AXUIElement).filter { attr($0, kAXTitleAttribute) as? String == "Session" }
+    for item in menus.flatMap(children).flatMap(children) {
+      if let name = attr(item, kAXTitleAttribute) as? String, ["Stop Task", "Stop Skydive"].contains(name) {
+        return attr(item, kAXEnabledAttribute) as? Bool
+      }
+    }
+    return nil
+  }
+
   func button() -> (Action, AXUIElement)? {
     guard let root = skydiveRoot() else { return nil }
     let windows = attr(root, kAXWindowsAttribute) as? [AXUIElement] ?? []

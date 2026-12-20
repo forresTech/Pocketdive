@@ -5,13 +5,15 @@
 <key>CFBundleName</key><string>Pocketdive</string>
 <key>CFBundleShortVersionString</key><string>0.4.0</string>
 <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
-<key>CFBundleVersion</key><string>8</string>
+<key>CFBundleVersion</key><string>9</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>NSCameraUsageDescription</key><string>Scan your computer’s private pairing code.</string>
 <key>NSFaceIDUsageDescription</key><string>Unlock Pocketdive to access your paired computers.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Connect to the computer you selected.</string>
 <key>NSMicrophoneUsageDescription</key><string>When you unmute, your voice goes to the selected computer. Away access keeps the mic on when you switch apps.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+<key>NSSupportsLiveActivities</key><true/>
+<key>NSSpeechRecognitionUsageDescription</key><string>Transcribe Quick Tasks on this iPhone and send the words to your chosen Mac.</string>
 <key>UIBackgroundModes</key><array><string>audio</string></array>
 <key>UILaunchScreen</key><dict/>
 </dict></plist>

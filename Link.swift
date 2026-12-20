@@ -190,6 +190,7 @@ final class Voice {
     save(list.filter { $0.id != p.id } + [p])
   }
   func connect(_ p: Peer) {
+    guard !QuickRecorder.shared.active else { alert = "Finish your Quick Task first."; return }
     close()
     let port = p.away ? PocketConnect(p.ip, p.secret) : 49721
     guard port > 0 else { alert = "Unable to start the connection."; return }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"pocketdive.local/host/away"
 	"regexp"
+	"strings"
 )
 
 type awayConfig struct{ Domain, Key string }
@@ -37,7 +38,15 @@ func (h *Host) serveAway(cfg awayConfig, addr string) {
 	go func() {
 		scanner := bufio.NewScanner(os.Stdin)
 		for scanner.Scan() {
-			switch msg := scanner.Text(); msg {
+			msg := scanner.Text()
+			if h.quick != nil && strings.HasPrefix(msg, "quick ") {
+				select {
+				case h.quick.replies <- msg:
+				default:
+				}
+				continue
+			}
+			switch msg {
 			case "visible":
 				select {
 				case h.visible <- struct{}{}:
