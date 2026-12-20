@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AppKit
 import Carbon
+import Security
 
 @MainActor final class Listening {
   enum Action { case start, stop, pending }
@@ -76,12 +77,50 @@ import Carbon
     }
     start(remote: false)
   }
-  // The phone never supplies an application name, path, key or command.
+  // ChatGPT installs a per-user copy for launching. Only prefer it when it
+  // satisfies the bundled app's signing requirement, including the publisher.
   static var skydiveURL: URL? {
     guard let parent = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex")
       ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.chat") else { return nil }
-    let url = parent.appendingPathComponent("Contents/Resources/Skydive.app")
-    return Bundle(url: url)?.bundleIdentifier == "com.openai.sky.dive" ? url : nil
+    let bundled = parent.appendingPathComponent("Contents/Resources/Skydive.app")
+    guard Bundle(url: bundled)?.bundleIdentifier == "com.openai.sky.dive" else { return nil }
+    let installed = URL.homeDirectory.appending(path: ".codex/skydive/Skydive.app")
+    return matchesPublisher(installed, reference: bundled) ? installed : bundled
+  }
+
+  static func matchesPublisher(_ candidate: URL, reference: URL) -> Bool {
+    var original: SecStaticCode?
+    var app: SecStaticCode?
+    var requirement: SecRequirement?
+    let flags = SecCSFlags()
+    guard SecStaticCodeCreateWithPath(reference as CFURL, flags, &original) == errSecSuccess,
+      let original, SecCodeCopyDesignatedRequirement(original, flags, &requirement) == errSecSuccess,
+      let requirement, SecStaticCodeCreateWithPath(candidate as CFURL, flags, &app) == errSecSuccess,
+      let app else { return false }
+    return SecStaticCodeCheckValidity(app, flags, requirement) == errSecSuccess
+  }
+
+  private func openSkydive() async -> Bool {
+    guard let url = Self.skydiveURL else { return false }
+    let options = NSWorkspace.OpenConfiguration()
+    options.activates = true
+    options.createsNewApplicationInstance = false
+    // Launch Services may return success for a process that immediately exits.
+    // Retry that case once, without pressing the mic a second time.
+    for attempt in 0...1 {
+      guard !Task.isCancelled else { return false }
+      if let app = try? await NSWorkspace.shared.openApplication(at: url, configuration: options) {
+        for _ in 0..<40 {
+          guard !Task.isCancelled else { return false }
+          if app.isTerminated { break }
+          if button() != nil { return true }
+          try? await Task.sleep(for: .milliseconds(125))
+        }
+        if !app.isTerminated { return true }
+      }
+      if attempt == 0 { try? await Task.sleep(for: .milliseconds(500)) }
+    }
+    return false
   }
 
   func start(remote: Bool, launchIfNeeded: Bool = false) {
@@ -107,15 +146,12 @@ import Carbon
         }
       }
       if remote && launchIfNeeded,
-        NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.sky.dive").isEmpty,
-        let url = Self.skydiveURL {
-        let options = NSWorkspace.OpenConfiguration()
-        options.activates = false
-        _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: options)
-        for _ in 0..<32 {
-          guard !Task.isCancelled else { return }
-          if button() != nil { break }
-          try? await Task.sleep(for: .milliseconds(125))
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.sky.dive").isEmpty {
+        let opened = await openSkydive()
+        guard !Task.isCancelled else { return }
+        guard opened else {
+          report?("Skydive didn’t stay open. Open it in ChatGPT and try again.")
+          return
         }
       }
       guard !Task.isCancelled else { return }
