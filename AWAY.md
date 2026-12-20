@@ -20,7 +20,11 @@ Keep your Mac physically secure, awake and unlocked. Locking or sleeping ends th
 
 Use iPhone build 9 or later and Mac build 14 or later. Open the gear in Pocketdive on your iPhone. Select a default Away Mac, allow the microphone and speech recognition, and enable Live Activities. Add **Pocketdive → Quick Task** in Control Centre or replace a control when customising the Lock Screen. The control requires an unlocked device and starts a Live Activity without requiring the viewer. It uses the phone's on-device speech recognizer, which must be available for the current language.
 
-Speak one short task, then pause for two seconds or press the arrow. Cancel with × before sending. The phone discards empty, overlong or interrupted recordings. It sends the transcript to your selected Mac over the pinned tunnel, without requesting any desktop frames. There is no offline queue. If delivery is uncertain, check the Mac before retrying.
+On iPhone build 11 or later, tap a Mac in the Lock Screen Live Activity or expanded Dynamic Island while speaking to change the destination for this task only. The checkmark shows which Mac will receive it. Leave the selection alone to use your saved default.
+
+Turn on **Ask Every Time** in Pocketdive Settings to start without a selection. You can pick while speaking or tap a Mac under **Send to…** within 15 seconds after recording ends. If you leave it unanswered, the phone discards the task. The Live Activity shows computer names and keeps the transcript private.
+
+Speak one short task, then pause for two seconds or tap the finish button. Cancel with × before sending. The phone discards empty, overlong or interrupted recordings. It sends the transcript to your selected Mac over the pinned tunnel, without requesting any desktop frames. There is no offline queue. If delivery is uncertain, check the Mac before retrying.
 
 **Delivered to Mac** means the menu app accepted the request. Skydive may still need a permission, a confirmation or help. The Mac speaks the request into BlackHole followed by “Once you’re done, please close yourself.” Other apps using the same input can hear it. Pocketdive then tries to mute Skydive and restores the previous input after confirming mute. For an instance it launched, Pocketdive can also request a normal quit if it observes the task control become enabled and then stay disabled with the mic muted. Missing task controls or a pre-existing instance prevent this fallback. Check Skydive if closing matters for usage.
 
