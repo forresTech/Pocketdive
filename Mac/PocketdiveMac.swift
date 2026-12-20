@@ -114,7 +114,7 @@ func makeCode(_ invitation: String) -> NSImage? {
   }
   var child: Process?
   var input: Pipe?
-  var updateIcon: (() -> Void)?
+  var updateTooltip: (() -> Void)?
   var testMode = false
   var webReady = false
   func refresh() {
@@ -315,7 +315,7 @@ func makeCode(_ invitation: String) -> NSImage? {
     delay = ""
     connected = false
     peer = Host.current().localizedName ?? "This Mac"
-    updateIcon?()
+    updateTooltip?()
   }
   func stop() {
     rotate?.cancel()
@@ -466,7 +466,7 @@ func makeCode(_ invitation: String) -> NSImage? {
         voice = false
         level = 0
         route()
-        updateIcon?()
+        updateTooltip?()
       }
     case "pairing":
       if pocket { pairing = true; qr = nil }
@@ -493,7 +493,7 @@ func makeCode(_ invitation: String) -> NSImage? {
       guard !browser else { return }
       qr = makeCode(value)
       running = true
-      updateIcon?()
+      updateTooltip?()
       if !testMode && !CGPreflightScreenCaptureAccess() {
         notice = "Allow Screen Recording in Settings to share the Mac’s display."
       }
@@ -530,7 +530,7 @@ func makeCode(_ invitation: String) -> NSImage? {
         }
         peer = away && running ? "Paired iPhone" : (browser || pocket ? "iPhone browser" : "iPhone · " + value)
         connected = true
-        updateIcon?()
+        updateTooltip?()
       }
     case "voice":
       if away && running && value == "1" && (!automatic || !autoListen || Inputs.cable == nil || !AXIsProcessTrusted()) {
@@ -541,7 +541,7 @@ func makeCode(_ invitation: String) -> NSImage? {
       level = 0
       route()
       if voice && autoListen && !testMode { listening.start(remote: true, launchIfNeeded: away && running) }
-      updateIcon?()
+      updateTooltip?()
     case "stop-listening":
       guard pocket, connected, !recovering, !viewOnly, !testMode, !voice, autoListen,
         let number = UInt32(value), number > 0, String(number) == value else { return }
@@ -699,8 +699,9 @@ func makeCode(_ invitation: String) -> NSImage? {
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     item.button?.target = self
     item.button?.action = #selector(toggle)
-    model.updateIcon = { [weak self] in self?.icon() }
-    icon()
+    item.button?.image = MenuMark.image()
+    model.updateTooltip = { [weak self] in self?.refreshTooltip() }
+    refreshTooltip()
     pop.delegate = self
     model.closePopover = { [weak self] in self?.pop.performClose(nil) }
     model.showSetup = { [weak self] in
@@ -769,10 +770,8 @@ func makeCode(_ invitation: String) -> NSImage? {
       model.connectBrowser(url)
     }
   }
-  func icon() {
-    let badge = model.voice ? "mic.fill" : model.connected ? "iphone.gen3" : model.running ? "display" : nil
-    item.button?.image = MenuMark.image(status: badge)
-    item.button?.toolTip = "Pocketdive · " + model.status
+  private func refreshTooltip() {
+    item.button?.toolTip = "Pocketdive · " + model.status + (model.voice ? " · Mic on" : "")
   }
   @objc func toggle() {
     if pop.isShown {

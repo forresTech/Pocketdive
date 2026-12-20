@@ -4,9 +4,8 @@ import AppKit
 // The parachute and phone from the Pocketdive icon, cut for a 1× or 2×
 // menu bar. AppKit supplies the right contrast for the current wallpaper.
 @MainActor enum MenuMark {
-  static func image(status: String? = nil) -> NSImage {
-    let badge = status.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
-    let size = NSSize(width: badge == nil ? 19 : 36, height: 18)
+  static func image() -> NSImage {
+    let size = NSSize(width: 19, height: 18)
     let image = NSImage(size: size, flipped: true) { _ in
       NSColor.black.set()
       let canopy = NSBezierPath()
@@ -39,8 +38,6 @@ import AppKit
       lines.stroke()
       NSBezierPath(roundedRect: NSRect(x: 7.5, y: 12.5, width: 4, height: 5.5),
                    xRadius: 1, yRadius: 1).fill()
-      badge?.draw(in: .init(x: 21, y: 1.5, width: 15, height: 15), from: .zero,
-                  operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
       return true
     }
     image.isTemplate = true

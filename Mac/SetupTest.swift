@@ -24,7 +24,9 @@ import SwiftUI
     sample.screenOK = true
     guard sample.readyForQR == !sample.autoListen else { return false }
     sample.accessOK = true
-    guard sample.readyForQR, MenuMark.image().isTemplate, MenuMark.image().isValid else { return false }
+    let mark = MenuMark.image()
+    guard sample.readyForQR, mark.isTemplate, mark.isValid,
+      mark.size == NSSize(width: 19, height: 18) else { return false }
     sample.pocket = true
     sample.popoverOpen = true
     let testKey = String(repeating: "A", count: 43)
