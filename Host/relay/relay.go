@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Package relay pairs one outbound Mac socket with one authorised phone.
+// Package relay pairs each registered Mac with at most one authorised phone.
 // No accounts, storage, media processing or per-request logs.
 package relay
 
@@ -15,10 +15,31 @@ import (
 )
 
 type Server struct {
-	HostHash    string
-	mu          sync.Mutex
+	mu    sync.Mutex
+	slots []*slot
+}
+
+type slot struct {
+	hostHash    string
 	host, phone *websocket.Conn
 	ticket      string
+}
+
+func New(hashes ...string) *Server {
+	s := &Server{}
+	for _, hash := range hashes {
+		s.slots = append(s.slots, &slot{hostHash: hash})
+	}
+	return s
+}
+
+func (s *Server) byTicket(ticket string) *slot {
+	for _, m := range s.slots {
+		if matches(ticket, m.ticket) {
+			return m
+		}
+	}
+	return nil
 }
 
 func matches(a, b string) bool {
@@ -40,11 +61,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/host" {
 		hash := sha256.Sum256([]byte(auth))
 		ticket := r.Header.Get("X-Phone")
-		if !matches(hex.EncodeToString(hash[:]), s.HostHash) || len(ticket) != 64 || len(auth) != 43 {
+		var m *slot
+		for _, candidate := range s.slots {
+			if matches(hex.EncodeToString(hash[:]), candidate.hostHash) {
+				m = candidate
+				break
+			}
+		}
+		if m == nil || len(ticket) != 64 || len(auth) != 43 {
 			w.WriteHeader(403)
 			return
 		}
-		if s.host != nil {
+		if m.host != nil || s.byTicket(ticket) != nil {
 			w.WriteHeader(409)
 			return
 		}
@@ -57,15 +85,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			c.Close()
 			return
 		}
-		s.host, s.ticket = c, ticket
-		go s.run(c, true)
+		m.host, m.ticket = c, ticket
+		go s.run(m, c, true)
 		return
 	}
-	if !matches(auth, s.ticket) {
+	m := s.byTicket(auth)
+	if m == nil {
 		w.WriteHeader(404)
 		return
 	}
-	if s.phone != nil {
+	if m.phone != nil {
 		w.WriteHeader(409)
 		return
 	}
@@ -77,8 +106,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if c == nil {
 			return
 		}
-		s.phone = c
-		go s.run(c, false)
+		m.phone = c
+		go s.run(m, c, false)
 	default:
 		w.WriteHeader(404)
 	}
@@ -92,20 +121,20 @@ func upgrade(w http.ResponseWriter, r *http.Request) *websocket.Conn {
 	c.SetReadLimit(64 << 10)
 	return c
 }
-func (s *Server) run(c *websocket.Conn, host bool) {
+func (s *Server) run(m *slot, c *websocket.Conn, host bool) {
 	done := make(chan struct{})
 	defer func() {
 		close(done)
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if c != s.host && c != s.phone {
+		if c != m.host && c != m.phone {
 			return
 		}
-		s.host.Close()
-		if s.phone != nil {
-			s.phone.Close()
+		m.host.Close()
+		if m.phone != nil {
+			m.phone.Close()
 		}
-		s.host, s.phone, s.ticket = nil, nil, ""
+		m.host, m.phone, m.ticket = nil, nil, ""
 	}()
 	c.SetPongHandler(func(string) error { return c.SetReadDeadline(time.Now().Add(45 * time.Second)) })
 	go func() {
@@ -131,11 +160,11 @@ func (s *Server) run(c *websocket.Conn, host bool) {
 			return
 		}
 		s.mu.Lock()
-		peer := s.host
+		peer := m.host
 		if host {
-			peer = s.phone
+			peer = m.phone
 		}
-		active := c == s.host || c == s.phone
+		active := c == m.host || c == m.phone
 		s.mu.Unlock()
 		if peer == nil || !active {
 			return

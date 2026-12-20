@@ -1,6 +1,6 @@
 # Away access for iPhone
 
-This fork adds an optional internet connection for one Mac and one active iPhone. It uses its own relay and a separate Keychain identity. Existing browser and local invitations still work in their original modes.
+This fork adds an optional internet connection for up to two Macs with one active iPhone per Mac. It uses its own relay and a separate Keychain identity. Existing browser and local invitations still work in their original modes.
 
 ## Set up and connect
 
@@ -16,13 +16,19 @@ Unlock Pocketdive with Touch ID, Face ID or your iPhone passcode when you open i
 
 Keep your Mac physically secure, awake and unlocked. Locking or sleeping ends the session. An enabled listener can resume after the local unlock notification. If it stays offline, turn Away access on again. Quitting or restarting requires turning it on locally. No login or lock settings change. To test before leaving, turn off Wi-Fi on your phone, reconnect over cellular, check the feed, speak, mute, disconnect and verify the Mac input was restored.
 
+## Add a second Mac
+
+Use a different host registration key for each Mac. Keep the first Mac’s configuration and pairing intact. In the same relay service, set `SECOND_HOST_SHA256` to the digest of the second registration key, then deploy the two-host relay. Omit the second variable for a single Mac. Removing it and redeploying disables the second registration. A relay restart briefly interrupts connections.
+
+Privately transfer a signed app and the second Mac’s own `away.json`. Keep the JSON outside the app and out of Git and notarization submissions. The file contains only the service domain and the second host key. On the second Mac, copy Pocketdive to Applications. Open **Settings → Set up Away access…** in its menu and select the file. Confirm the service, allow the requested permissions and complete microphone setup if needed. Importing never replaces a registration or starts sharing. Turn on Away access, scan that Mac’s pairing code and save it alongside the first Mac. Close the current session before selecting another Mac on the phone. Delete the transfer copies after setup.
+
 ## Stop and revoke
 
 Switch **Away access** off on the Mac to end the session and stop accepting connections. To invalidate all saved internet invitations, turn it off and choose **Revoke old invitations and turn on…**. Confirm, then scan the new code only on devices you trust. This rotates the Away identity only. Forgetting the computer on one iPhone removes its local copy only.
 
 ## Operation and privacy
 
-The Mac opens an outbound secure WebSocket. Its Pocketdive TLS listener binds only to a random loopback port. The iPhone keeps its invitation in device-only Keychain and checks status with a derived ticket every 15 seconds while the list is active. The relay uses one in-memory slot, checks the host credential against a configured SHA-256 hash, and admits one phone with a matching ticket. There is no database. Unpaired status requests return 404.
+The Mac opens an outbound secure WebSocket. Its Pocketdive TLS listener binds only to a random loopback port. The iPhone keeps its invitation in device-only Keychain and checks status with a derived ticket every 15 seconds while the list is active. The relay uses one in-memory slot per authorised Mac, checks the host credential against a configured SHA-256 hash, and admits one phone with a matching ticket. There is no database. Unpaired status requests return 404.
 
 The apps exchange encrypted WebRTC descriptions. **Direct** carries pinned TLS over an ordered WebRTC data channel. Only signalling, presence and keepalives need the relay. **Relay** forwards the same TLS stream over WebSockets when the direct route cannot open. Mobile networks can require this path, which incurs bandwidth charges. Direct sessions cap at 15 frames per second, relayed sessions at 4. Unchanged JPEGs use a short acknowledgment. Closing the viewer stops media.
 
@@ -34,4 +40,4 @@ Use the Apple silicon and Go prerequisites in [HANDOFF.md](HANDOFF.md). Build th
 
 Deploy one replica using `Host/Dockerfile` with `Host` as its build context. Set `PORT` and a private `HOST_SHA256` variable. Expose HTTPS with WebSocket support. The health endpoint is `GET /health`. Generate a random 32-byte host key, encode it as unpadded base64url (43 characters), and use the lowercase hex SHA-256 of that encoded string without a trailing newline for the server variable. Keep the key private. Store the key and service hostname in a JSON object with string fields `key` and `domain` in `~/Library/Application Support/Pocketdive/away.json`, mode 0600. Use the hostname alone, without a scheme or path. Restart the menu app. The presence of this file selects the Away setup panel. No listener starts until local approval.
 
-Run `cd Host && go test -race ./... && go vet ./...`. The transport tests use an isolated local service by default. With the real listener stopped, set `POCKETDIVE_TEST_CONFIG` to the absolute configuration path and run `go test -count=1 -v ./away` from Host to exercise both paths on your own deployment with synthetic bytes.
+Run `cd Host && go test -race ./... && go vet ./...`. The transport tests use an isolated local service by default. With the listener for the registration under test stopped, set `POCKETDIVE_TEST_CONFIG` to the absolute configuration path and run `go test -count=1 -v ./away` from Host to exercise both paths on your own deployment with synthetic bytes.

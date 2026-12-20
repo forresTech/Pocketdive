@@ -54,8 +54,7 @@ func makeCode(_ invitation: String) -> NSImage? {
   @Published var recovering = false
   private var activeSession: NSObjectProtocol?
   static var hasAwayConfig: Bool {
-    let path = URL.applicationSupportDirectory.appending(path: "Pocketdive/away.json")
-    return FileManager.default.fileExists(atPath: path.path)
+    FileManager.default.fileExists(atPath: AwayRegistration.file.path)
   }
   @Published var privateMode = false
   @Published var away = false

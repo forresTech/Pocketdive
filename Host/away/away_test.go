@@ -25,7 +25,7 @@ func TestBridge(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			key := strings.Repeat("K", 43)
 			hash := sha256.Sum256([]byte(key))
-			server := httptest.NewServer(&relay.Server{HostHash: hex.EncodeToString(hash[:])})
+			server := httptest.NewServer(relay.New(hex.EncodeToString(hash[:])))
 			defer server.Close()
 			origin := "ws" + server.URL[4:]
 			if file := os.Getenv("POCKETDIVE_TEST_CONFIG"); file != "" {

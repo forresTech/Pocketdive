@@ -228,6 +228,9 @@ struct Panel: View {
     heading("Settings", "gearshape")
     setting("Open at login", "Start Pocketdive when you sign in to this Mac.",
       Binding(get: { m.login }, set: { m.setLogin($0) }))
+    if !Model.hasAwayConfig && m.child == nil && !m.installingMic {
+      action("Set up Away access…", "iphone.radiowaves.left.and.right") { m.importAway() }
+    }
     if m.viewOnly && m.child == nil {
       action("Set up voice", "mic") { m.viewOnly = false; settings = false; m.opened() }
     }
@@ -305,12 +308,15 @@ struct Panel: View {
       detail("A paired iPhone can view your main display and talk to Skydive over Wi-Fi or 5G. Locking ends the session. Sharing resumes when you unlock.")
       if !m.screenOK { action("Allow Screen Recording", "display") { m.permissions(false) } }
       else if !m.accessOK { action("Allow Accessibility for voice", "mic") { m.permissions(true) } }
-      else if !m.driver { detail("BlackHole 2ch is required for voice.") }
+      else if m.installingMic { ProgressView("Setting up your microphone…") }
+      else if m.needsRestart { detail("Restart this Mac to enable voice.") }
+      else if !m.driver && !m.running { microphoneConsent }
+      else if !m.driver { detail("Turn off Away access to set up BlackHole 2ch for voice.") }
       else if !m.autoListen || !m.automatic { detail("Enable both voice settings under Advanced.") }
       if m.running {
         action("Pair iPhone", "qrcode") { pair = true }.disabled(m.qr == nil)
         detail("After the first scan, tap your Mac in the app. Tap the mic to start Skydive.")
-      } else if m.screenOK {
+      } else if m.screenOK && !m.installingMic {
         action("Turn on Away access", "antenna.radiowaves.left.and.right") { m.share(true) }
           .disabled(m.child != nil)
         Button("Revoke old invitations and turn on…") { revoke = true }
