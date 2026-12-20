@@ -4,14 +4,15 @@ This fork adds an optional internet connection for one Mac and one active iPhone
 
 ## Set up and connect
 
-Unlock Pocketdive with Touch ID, Face ID or your iPhone passcode when you open it or return from the background. If you cancel, your saved computers stay hidden and status checks stay off. Tap **Unlock Pocketdive** to try again.
+Unlock Pocketdive with Touch ID, Face ID or your iPhone passcode when you open it or return from the background. If you cancel, your saved computers stay hidden and status checks stay off. Tap **Unlock Pocketdive** to try again. An active voice session continues while Pocketdive is locked. You can tap **End voice session** without unlocking.
 
 1. Open Pocketdive on the Mac. Allow Screen Recording, then allow Accessibility if you want Pocketdive to control Skydive’s mic. Reopen the app if requested. Set up Skydive in ChatGPT once, start muted and check that BlackHole 2ch is installed. Keep both voice switches on in Settings → Advanced.
 2. Choose **Turn on Away access** and wait for **Online**. Open **Pair iPhone** in private. Anyone with this reusable QR can view the main screen and give Skydive voice commands while Away access is on.
 3. On iPhone open Pocketdive → **Pair a computer** → **Scan QR code**. Check the Mac name and service domain, then tap **Save computer**. Never share, log or screenshot the invitation.
 4. Tap the saved Mac. The phone checks the service while the list is visible. **Online** means the Mac has registered. It cannot guarantee that screen or voice permissions are working. **In use** means another session is active or connecting. **Offline** can mean a locked or sleeping Mac, disabled sharing, a connection in progress after a drop, or revoked pairing.
 5. Tap the mic and allow microphone access. Pocketdive opens the signed Skydive installation in your home folder when available, falling back to the copy bundled with ChatGPT. If Skydive exits during startup, Pocketdive retries once. Wait for **Skydive is listening** before speaking. Other apps using the default input can hear you. Tap the mic to mute. Check Skydive on the Mac if mute cannot be confirmed. The phone has no remote keyboard, pointer or Mac audio playback.
-6. Tap **×** to disconnect. Backgrounding the phone app also ends the session. Open the app and tap the Mac again when you need it. If Wi-Fi changes to mobile data mid-session, reconnect if necessary.
+6. While unmuted, switch apps to keep talking. The microphone stays on even if the iPhone locks. Pocketdive pauses screen requests until you unlock the app again. Calls or other audio interruptions can stop the mic. It never unmutes automatically.
+7. Tap **×** to disconnect. Leaving the app while muted also disconnects. If Wi-Fi changes to mobile data mid-session, reconnect if necessary.
 
 Keep your Mac physically secure, awake and unlocked. Locking or sleeping ends the session. An enabled listener can resume after the local unlock notification. If it stays offline, turn Away access on again. Quitting or restarting requires turning it on locally. No login or lock settings change. To test before leaving, turn off Wi-Fi on your phone, reconnect over cellular, check the feed, speak, mute, disconnect and verify the Mac input was restored.
 

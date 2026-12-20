@@ -71,7 +71,8 @@ Pair the iPhone in Xcode Device Hub. On iOS 27 with Xcode 27, try Pair Nearby De
 | Talk | Tap the crossed-out mic. Grant phone microphone access. Verify BlackHole becomes Mac input, the meter moves during speech and Skydive says Listening. Try a harmless command such as “Open Notes.” |
 | Mute | Mute on the phone and check Skydive reports muted. Verify the prior physical input returns. Repeat by closing the session while live. Check manually if Skydive's button cannot be located. |
 | Shortcut | Control–Option–Space on an external iPhone keyboard toggles Talk in a session. The same shortcut on the Mac toggles Skydive on its current input. It cannot activate the phone microphone. |
-| Disconnect | X closes the session. Select another saved computer from the list. Backgrounding the app disconnects. |
+| Disconnect | X closes the session. Backgrounding disconnects private R1 sessions and muted Away sessions. |
+| Away voice | Unmute, wait for Listening and switch apps for 30 seconds. Check that voice continues and screen requests pause. Return and authenticate to resume viewing. Repeat, cancel authentication and tap End voice session. Verify that the phone mic stops and the Mac input is restored. |
 
 ### Connection and privacy boundaries
 

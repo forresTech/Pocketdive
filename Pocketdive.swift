@@ -13,10 +13,10 @@ let args = CommandLine.arguments
   var body: some Scene { WindowGroup { AppLock().preferredColorScheme(.dark) } }
 }
 
-// Home owns the Keychain-backed device list and all network connections.
-// Create it only after local authentication, and discard it on background.
+// An active voice session can outlive the authenticated viewer.
 private struct AppLock: View {
   @Environment(\.scenePhase) private var phase
+  @StateObject private var link = Link()
   @State private var unlocked = false
   @State private var context: LAContext?
   @State private var promptOnActivation = true
@@ -26,11 +26,16 @@ private struct AppLock: View {
     ZStack {
       ink.ignoresSafeArea()
       if unlocked {
-        Home()
+        Home(link: link)
       } else {
         VStack(spacing: 18) {
           Image(systemName: "lock.fill").font(.system(size: 36)).foregroundStyle(ocean)
           Text("Pocketdive is locked").font(.title2.bold())
+          if link.speaking {
+            Label("Microphone is on", systemImage: "mic.fill").foregroundStyle(.mint)
+            Button("End voice session", role: .destructive) { link.close() }
+              .buttonStyle(.bordered)
+          }
           if !message.isEmpty {
             Text(message).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
           }
@@ -41,10 +46,16 @@ private struct AppLock: View {
         }.padding(28)
       }
     }
+    .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
+      if note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue {
+        link.mute()
+      }
+    }
     .onChange(of: phase, initial: true) {
       // The system prompt itself can cause a temporary inactive phase.
       if phase == .background {
         unlocked = false
+        link.enterBackground()
         context?.invalidate()
         context = nil
         promptOnActivation = true
@@ -66,7 +77,10 @@ private struct AppLock: View {
         let success = try await attempt.evaluatePolicy(
           .deviceOwnerAuthentication, localizedReason: "Unlock Pocketdive to access your computers.")
         guard context === attempt else { return }
-        unlocked = success
+        if success {
+          link.unlockViewer()
+          unlocked = true
+        }
       } catch {
         guard context === attempt else { return }
         if let error = error as? LAError, error.code == .passcodeNotSet {
@@ -109,7 +123,7 @@ struct Monitor: View {
   }
 }
 struct Home: View {
-  @StateObject var link = Link()
+  @ObservedObject var link: Link
   @State private var statuses: [Data: String] = [:]
   @State var pair = false
   @State var scan = false
@@ -122,13 +136,6 @@ struct Home: View {
       if let p = link.selected { session(p) } else { devices }
       if phase != .active { ink.ignoresSafeArea() }
     }.buttonStyle(.plain).tint(ocean)
-      .onDisappear { link.close() }
-      .onChange(of: phase) {
-        if phase != .active { link.mute() }
-        if phase == .background { link.close() }
-      }
-      .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification))
-    { _ in link.mute() }
       .sheet(
         isPresented: $pair,
         onDismiss: {
@@ -154,6 +161,7 @@ struct Home: View {
       }
       .task {
         #if targetEnvironment(simulator)
+          guard link.selected == nil else { return }
           if let s = args.last, let p = Peer(s), p.ip == "127.0.0.1" { link.connect(p) }
           #if DEBUG
           let demo = FileManager.default.temporaryDirectory.appendingPathComponent("synthetic-invite")
@@ -325,9 +333,14 @@ struct Home: View {
           }.accessibilityLabel("Close")
           Spacer()
           if p.away {
-            Text(link.micState.isEmpty ? (link.route.isEmpty ? "Connecting…" : link.route + " · Mic off") : link.micState)
-              .font(.subheadline.bold()).foregroundStyle(link.speaking ? Color.mint : .white)
-              .padding(.horizontal, 14).padding(.vertical, 9).background(.black.opacity(0.76), in: Capsule())
+            VStack(spacing: 2) {
+              Text(link.micState.isEmpty ? (link.route.isEmpty ? "Connecting…" : link.route + " · Mic off") : link.micState)
+                .font(.subheadline.bold())
+              if link.speaking {
+                Text("Mic stays on in other apps").font(.caption)
+              }
+            }.foregroundStyle(link.speaking ? Color.mint : .white)
+              .padding(.horizontal, 16).padding(.vertical, 9).background(.black.opacity(0.76), in: Capsule())
           }
           Spacer()
           Button {

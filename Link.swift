@@ -102,9 +102,9 @@ final class Voice {
     let a = AVAudioSession.sharedInstance()
     // The iOS 18 SDK calls the same hands-free microphone option allowBluetooth.
     #if compiler(>=6.2)
-      try a.setCategory(.record, mode: .default, options: [.allowBluetoothHFP])
+      try a.setCategory(.playAndRecord, options: [.allowBluetoothHFP, .defaultToSpeaker, .mixWithOthers])
     #else
-      try a.setCategory(.record, mode: .default, options: [.allowBluetooth])
+      try a.setCategory(.playAndRecord, options: [.allowBluetooth, .defaultToSpeaker, .mixWithOthers])
     #endif
     try a.setActive(true)
     let source = engine.inputNode
@@ -154,8 +154,27 @@ final class Voice {
   private var voice: Voice?
   private var timeout: Task<Void, Never>?
   private var last = Date()
-  init() {
+  private var audioOnly = false
+  private var framePending = false
+
+  func unlockViewer() {
     do { list = try Vault.read() } catch { alert = "Unlock the phone to read paired computers." }
+    guard audioOnly else { return }
+    audioOnly = false
+    requestFrame()
+  }
+  func enterBackground() {
+    list = []
+    guard speaking, selected?.away == true else {
+      close()
+      return
+    }
+    audioOnly = true
+  }
+  private func requestFrame() {
+    guard !audioOnly, !framePending, task != nil else { return }
+    framePending = true
+    send(.frame)
   }
   func save(_ peers: [Peer]) {
     do {
@@ -187,13 +206,26 @@ final class Voice {
     let t = s.webSocketTask(with: req)
     task = t
     t.resume()
-    send(.frame)
-    timeout = Task {
+    requestFrame()
+    timeout = Task { [self] in
+      var nextPing = Date()
       while task === t {
-        try? await Task.sleep(for: .seconds(1))
-        if task === t && Date().timeIntervalSince(last) > (image == nil ? 20 : 10) {
+        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        guard task === t else { return }
+        if Date().timeIntervalSince(last) > (image == nil ? 20 : 10) {
           close()
           alert = "Connection timed out. Check your network and host."
+          return
+        }
+        // No frame acknowledgments while locked. Check the same pinned socket.
+        if audioOnly && Date() >= nextPing {
+          nextPing = Date().addingTimeInterval(3)
+          t.sendPing { [weak self] error in
+            Task { @MainActor in
+              guard let self, self.task === t, self.audioOnly, error == nil else { return }
+              self.last = Date()
+            }
+          }
         }
       }
     }
@@ -206,13 +238,12 @@ final class Voice {
           case .data(let data):
             guard let img = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
             image = img
-            last = Date()
-            send(.frame)
+            receivedFrame()
           case .string(let message):
             switch message {
             case "direct": route = "Direct"; continue
             case "relay": route = "Relay"; continue
-            case "same": last = Date(); send(.frame); continue
+            case "same": receivedFrame(); continue
             case "listening":
               if speaking { micTimeout?.cancel(); micState = "Skydive is listening" }
               continue
@@ -240,6 +271,12 @@ final class Voice {
       }
     }
   }
+  private func receivedFrame() {
+    // Keep the last image across a pause. The host can reply "same" on resume.
+    framePending = false
+    last = Date()
+    requestFrame()
+  }
   private enum Request:String {case frame, mic, mute}
   private func send(_ op: Request) {
     guard let t = task else { return }
@@ -248,7 +285,9 @@ final class Voice {
     t.send(.string(String(decoding: d, as: UTF8.self))) { _ in }
   }
   func close() {
-    mute()
+    audioOnly = false
+    framePending = false
+    stopVoice()
     timeout?.cancel()
     timeout = nil
     task?.cancel(with: .goingAway, reason: nil)
@@ -291,6 +330,9 @@ final class Voice {
     }
   }
   func mute() {
+    if audioOnly { close() } else { stopVoice() }
+  }
+  private func stopVoice() {
     micTimeout?.cancel()
     if speaking && selected?.away == true { micState = "Phone muted" }
     if let v = voice {
