@@ -32,7 +32,7 @@ private struct AppLock: View {
           Image(systemName: "lock.fill").font(.system(size: 36)).foregroundStyle(ocean)
           Text("Pocketdive is locked").font(.title2.bold())
           if link.speaking {
-            Label("Microphone is on", systemImage: "mic.fill").foregroundStyle(.mint)
+            Label("Microphone is on", systemImage: "mic.fill").foregroundStyle(ocean)
             Button("End voice session", role: .destructive) { link.close() }
               .buttonStyle(.bordered)
           }
@@ -277,7 +277,7 @@ struct Home: View {
                   if p.away {
                     let state = statuses[p.id] ?? "Checking…"
                     Label(state, systemImage: "circle.fill").font(.caption.bold())
-                      .foregroundStyle(state == "Online" ? Color.mint : ocean)
+                      .foregroundStyle(state == "Online" ? ocean : Color.secondary)
                   } else {
                     Text(p.ip).font(.caption.monospacedDigit()).foregroundStyle(ocean)
                   }
@@ -337,9 +337,9 @@ struct Home: View {
               Text(link.micState.isEmpty ? (link.route.isEmpty ? "Connecting…" : link.route + " · Mic off") : link.micState)
                 .font(.subheadline.bold())
               if link.speaking {
-                Text("Mic stays on in other apps").font(.caption)
+                Text("Mic stays on in other apps").font(.caption).foregroundStyle(.white.opacity(0.76))
               }
-            }.foregroundStyle(link.speaking ? Color.mint : .white)
+            }.foregroundStyle(.white)
               .padding(.horizontal, 16).padding(.vertical, 9).background(.black.opacity(0.76), in: Capsule())
           }
           Spacer()
@@ -350,8 +350,8 @@ struct Home: View {
               .font(.system(size: 22, weight: .semibold))
               .foregroundStyle(link.speaking ? ink : Color.white)
               .frame(width: 56, height: 56)
-              .background(link.speaking ? Color.mint : Color.black.opacity(0.72), in: Circle())
-              .overlay(Circle().stroke(link.speaking ? Color.mint : .white.opacity(0.42)))
+              .background(link.speaking ? ocean : Color.black.opacity(0.72), in: Circle())
+              .overlay(Circle().stroke(.white.opacity(0.42)))
           }.accessibilityLabel(link.speaking ? "Mute" : "Unmute")
             .keyboardShortcut(.space, modifiers: [.control, .option]).disabled(link.image == nil)
         }.padding(.horizontal, 28).padding(.bottom, 32).frame(
