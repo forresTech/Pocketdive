@@ -1,6 +1,6 @@
-# Away access for iPhone
+# Away access for iPhone and Mac
 
-This fork adds an optional internet connection for up to two Macs with one active iPhone per Mac. It uses its own relay and a separate Keychain identity. Existing browser and local invitations still work in their original modes.
+This fork adds an optional internet connection for up to two Macs with one active viewer per host. It uses its own relay and a separate Keychain identity. Existing browser and local invitations still work in their original modes.
 
 ## Set up and connect
 
@@ -15,6 +15,19 @@ Unlock Pocketdive with Touch ID, Face ID or your iPhone passcode when you open i
 7. Tap **×** to disconnect. Leaving the app while muted also disconnects. If Wi-Fi changes to mobile data mid-session, reconnect if necessary.
 
 Keep your Mac physically secure, awake and unlocked. Locking or sleeping ends the session. An enabled listener can resume after the local unlock notification. If it stays offline, turn Away access on again. Quitting or restarting requires turning it on locally. No login or lock settings change. To test before leaving, turn off Wi-Fi on your phone, reconnect over cellular, check the feed, speak, mute, disconnect and verify the Mac input was restored.
+
+## View a Mac from another Mac
+
+**Pocketdive Viewer** is a separate window. It can run alongside the menu bar host. It shares the iPhone client’s pinned connection, Away service and direct or relayed transport. The receiving Mac needs Away access enabled. Disconnect any other viewer first.
+
+1. Open **Pocketdive Viewer** and unlock with Touch ID or your Mac password.
+2. Choose **Pair a Computer → Scan QR Code** and allow camera access.
+3. On iPhone build 12 or later, press and hold the remote Mac in Computers. Choose **Pair a Mac Viewer → Show Private Code** and authenticate. Alternatively use **Pair iPhone** on the remote Mac itself.
+4. Show the code to the viewing Mac’s camera. Check the computer and domain, then choose **Save Computer**. The phone hides the QR after a minute. The invitation itself remains usable until revoked on the host.
+5. Choose **View** for the screen and **Talk to Skydive** to unmute. Double-click to zoom and scroll to pan. The mouse and keyboard stay local. Mute or disconnect when finished. Locking the viewer, hiding the app or minimising the window ends the live session.
+6. From Computers choose **Quick Task** to type or dictate a request for an Away Mac running build 14 or later. Sending uses the same speech handoff on the receiving Mac as the iPhone. Acknowledgement means the Mac accepted the request. Check before retrying an uncertain delivery.
+
+Right-click a row to forget it on this Mac. Revoke all copies using the host’s Away menu if a code is exposed.
 
 ## Quick Task
 

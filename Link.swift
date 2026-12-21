@@ -1,14 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import AVFoundation
 import CryptoKit
+import CoreImage
 import Network
 import SwiftUI
+#if os(iOS)
 import VisionKit
+typealias ViewerImage = UIImage
+#else
+import AppKit
+typealias ViewerImage = NSImage
+#endif
 
 struct Peer: Codable, Identifiable, Equatable {
   var name: String, ip: String, os: String, pin: Data, secret: String
   var id: Data { pin }
   var away: Bool { IPv4Address(ip) == nil }
+
+  #if os(iOS) || VIEWER_TEST
+  // Only render this in the authenticated pairing sheet. It grants ongoing access.
+  private var invitation: String {
+    func encode(_ data: Data) -> String {
+      data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+        .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+    return [away ? "R2" : "R1", ip, os, encode(Data(name.utf8)), encode(pin), secret].joined(separator: ":")
+  }
+
+  func pairingCode() -> CGImage? {
+    guard let filter = CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data(invitation.utf8)]),
+          let image = filter.outputImage else { return nil }
+    let scaled = image.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+    return CIContext().createCGImage(scaled, from: scaled.extent)
+  }
+  #endif
 
   func status() async -> String {
     guard away, let url = URL(string: "https://"+ip+"/status") else { return "Local network" }
@@ -46,8 +71,15 @@ struct Peer: Codable, Identifiable, Equatable {
   }
 }
 enum Vault {
+  #if VIEWER_TEST
+  static let service = "local.pocketdive.viewer.test." + UUID().uuidString
+  #elseif os(macOS)
+  static let service = "local.pocketdive.viewer.peers"
+  #else
+  static let service = "local.pocketdive.peers"
+  #endif
   static let query: [String: Any] = [
-    kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "local.pocketdive.peers",
+    kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
     kSecAttrAccount as String: "devices",
   ]
   static func read() throws -> [Peer] {
@@ -62,11 +94,10 @@ enum Vault {
     return try JSONDecoder().decode([Peer].self, from: d)
   }
   static func save(_ list: [Peer]) throws {
-    let values =
-      [
-        kSecValueData as String: try JSONEncoder().encode(list),
-        kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-      ] as [String: Any]
+    var values: [String: Any] = [kSecValueData as String: try JSONEncoder().encode(list)]
+    #if os(iOS)
+    values[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    #endif
     var s = SecItemUpdate(query as CFDictionary, values as CFDictionary)
     if s == errSecItemNotFound { s = SecItemAdd(query.merging(values) { $1 } as CFDictionary, nil) }
     guard s == errSecSuccess else { throw CocoaError(.fileWriteNoPermission) }
@@ -99,6 +130,7 @@ final class Voice {
   let engine = AVAudioEngine()
   let limit = DispatchSemaphore(value: 4)
   func start(_ socket: URLSessionWebSocketTask) throws {
+    #if os(iOS)
     let a = AVAudioSession.sharedInstance()
     // The iOS 18 SDK calls the same hands-free microphone option allowBluetooth.
     #if compiler(>=6.2)
@@ -107,6 +139,7 @@ final class Voice {
       try a.setCategory(.playAndRecord, options: [.allowBluetooth, .defaultToSpeaker, .mixWithOthers])
     #endif
     try a.setActive(true)
+    #endif
     let source = engine.inputNode
     let f = source.outputFormat(forBus: 0)
     guard f.sampleRate > 0, f.channelCount > 0,
@@ -137,13 +170,15 @@ final class Voice {
   func stop() {
     engine.stop()
     engine.inputNode.removeTap(onBus: 0)
+    #if os(iOS)
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    #endif
   }
 }
 @MainActor final class Link: ObservableObject {
   @Published var list: [Peer] = []
   @Published var selected: Peer?
-  @Published var image: UIImage?
+  @Published var image: ViewerImage?
   @Published var alert = ""
   @Published var speaking = false
   @Published var route = ""
@@ -158,7 +193,7 @@ final class Voice {
   private var framePending = false
 
   func unlockViewer() {
-    do { list = try Vault.read() } catch { alert = "Unlock the phone to read paired computers." }
+    do { list = try Vault.read() } catch { alert = "Unlock your device to read paired computers." }
     guard audioOnly else { return }
     audioOnly = false
     requestFrame()
@@ -190,7 +225,9 @@ final class Voice {
     save(list.filter { $0.id != p.id } + [p])
   }
   func connect(_ p: Peer) {
+    #if os(iOS)
     guard !QuickRecorder.shared.active else { alert = "Finish your Quick Task first."; return }
+    #endif
     close()
     let port = p.away ? PocketConnect(p.ip, p.secret) : 49721
     guard port > 0 else { alert = "Unable to start the connection."; return }
@@ -237,7 +274,7 @@ final class Voice {
           guard task === t else { return }
           switch packet {
           case .data(let data):
-            guard let img = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
+            guard let img = ViewerImage(data: data) else { throw URLError(.cannotDecodeContentData) }
             image = img
             receivedFrame()
           case .string(let message):
@@ -306,12 +343,18 @@ final class Voice {
       return
     }
     guard let t = task else { return }
+    #if os(macOS)
+    let allowed = await AVCaptureDevice.requestAccess(for: .audio)
+    guard t === task, !speaking, NSApp.isActive else { return }
+    guard allowed else { alert = "Allow microphone access in System Settings."; return }
+    #else
     let allowed = await AVAudioApplication.requestRecordPermission()
     guard t === task, !speaking, UIApplication.shared.applicationState == .active else { return }
     guard allowed else {
       alert = "Allow microphone access in iPhone Settings."
       return
     }
+    #endif
     let v = Voice()
     voice = v
     send(.mic)
@@ -322,7 +365,7 @@ final class Voice {
         micState = "Starting Skydive…"
         micTimeout = Task {
           do { try await Task.sleep(for: .seconds(18)) } catch { return }
-          if speaking && task === t { mute(); alert = "Skydive didn’t confirm listening. The phone mic is off." }
+          if speaking && task === t { mute(); alert = "Skydive didn’t confirm listening. Your mic is off." }
         }
       }
     } catch {
@@ -335,7 +378,7 @@ final class Voice {
   }
   private func stopVoice() {
     micTimeout?.cancel()
-    if speaking && selected?.away == true { micState = "Phone muted" }
+    if speaking && selected?.away == true { micState = "Mic off" }
     if let v = voice {
       v.stop()
       voice = nil
@@ -344,6 +387,7 @@ final class Voice {
     speaking = false
   }
 }
+#if os(iOS)
 struct Scan: UIViewControllerRepresentable {
   var found: (String) -> Void
   final class Handler: NSObject, DataScannerViewControllerDelegate {
@@ -374,3 +418,4 @@ struct Scan: UIViewControllerRepresentable {
   }
   func updateUIViewController(_ v: DataScannerViewController, context: Context) {}
 }
+#endif

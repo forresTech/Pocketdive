@@ -137,6 +137,7 @@ struct Home: View {
   @State var scan = false
   @State var code = ""
   @State var remove: Peer?
+  @State private var transfer: Peer?
   @State private var zoomRequest = 0
   @Environment(\.scenePhase) var phase
   var body: some View {
@@ -145,6 +146,7 @@ struct Home: View {
       if let p = link.selected { session(p) } else { devices }
       if phase != .active { ink.ignoresSafeArea() }
     }.buttonStyle(.plain).tint(ocean)
+      .sheet(item: $transfer) { ViewerPairing(peer: $0) }
       .sheet(isPresented: $settings) {
         QuickSettings(peers: link.list.filter { $0.away && $0.os == "darwin" })
           .opacity(phase == .active ? 1 : 0)
@@ -336,7 +338,12 @@ struct Home: View {
             statuses[p.id] = state
             do { try await Task.sleep(for: .seconds(15)) } catch { return }
           }
-        }.contextMenu { Button("Forget computer", role: .destructive) { remove = p } }
+        }.contextMenu {
+          if p.away && p.os == "darwin" {
+            Button("Pair a Mac Viewer", systemImage: "qrcode") { transfer = p }
+          }
+          Button("Forget computer", role: .destructive) { remove = p }
+        }
       }
       Button {
         pair = true
@@ -495,5 +502,64 @@ final class DesktopScroll: UIScrollView, UIScrollViewDelegate {
     let w = bounds.width / scale
     let h = bounds.height / scale
     zoom(to: CGRect(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h), animated: true)
+  }
+}
+
+// A second viewer can pair without sending a reusable invitation through a clipboard or server.
+private struct ViewerPairing: View {
+  let peer: Peer
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var phase
+  @Environment(\.isSceneCaptured) private var captured
+  @State private var code: UIImage?
+  @State private var checking = false
+  @State private var failed = false
+
+  var body: some View {
+    NavigationStack {
+      ScrollView {
+        VStack(spacing: 18) {
+          Text(peer.name).font(.title2.bold())
+          if captured {
+            Label("Stop screen sharing or recording to show the code.", systemImage: "eye.slash")
+          } else if let code, phase == .active {
+            Image(uiImage: code).interpolation(.none).resizable().scaledToFit()
+              .frame(maxWidth: 340).padding(20).background(.white, in: .rect(cornerRadius: 22))
+              .privacySensitive().accessibilityLabel("Private pairing code")
+              .task {
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                dismiss()
+              }
+            Text("Hold this code up to the camera on the Mac running Pocketdive Viewer.")
+          } else {
+            Image(systemName: "qrcode.viewfinder").font(.system(size: 52)).foregroundStyle(ocean)
+            Text("Open Pocketdive Viewer on your other Mac and choose Scan QR Code.")
+            Button("Show Private Code") { reveal() }
+              .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+              .disabled(checking)
+            if failed { Text("Couldn’t show the code. Unlock and try again.") }
+          }
+          Text("Keep this reusable code private. Anyone with it can see this computer and give Skydive instructions. Don’t save or share a screenshot.")
+            .font(.footnote).foregroundStyle(.secondary)
+        }.multilineTextAlignment(.center).frame(maxWidth: 420).padding(24).frame(maxWidth: .infinity)
+      }
+      .navigationTitle("Pair a Mac Viewer").navigationBarTitleDisplayMode(.inline)
+      .toolbar { Button("Done") { dismiss() } }
+      .onChange(of: phase) { if phase == .background { code = nil; dismiss() } }
+      .onChange(of: captured) { if captured { code = nil } }
+    }
+  }
+
+  private func reveal() {
+    checking = true
+    failed = false
+    Task { @MainActor in
+      defer { checking = false }
+      let verified = try? await LAContext().evaluatePolicy(.deviceOwnerAuthentication,
+        localizedReason: "Show a reusable Pocketdive pairing code for this computer.")
+      guard verified == true, !captured, phase != .background,
+            let bitmap = peer.pairingCode() else { failed = true; return }
+      code = UIImage(cgImage: bitmap)
+    }
   }
 }

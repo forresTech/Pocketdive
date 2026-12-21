@@ -4,6 +4,10 @@
 
 Pair your own devices in person. Keep the QR code private. Only type digits you can see on the phone in your hand. Anyone you approve can see what you share, including notifications and passwords that appear on screen. Voice commands can cause Skydive to take actions using accounts already signed in on your Mac.
 
+## Mac viewer and pairing
+
+Pocketdive Viewer stores paired computers in this Mac’s login Keychain. Unlock the viewer with device authentication. Scanning uses the Mac camera locally while the pairing scanner is open. The iPhone can show a reusable Away invitation after another authentication. Anyone who copies it can view the host and give Skydive instructions. Keep the code private and revoke it on the host if exposed. A viewer checks the paired host’s status while the computer list is open. Live microphone audio starts only on request. Quick Tasks go to the selected host over its pinned connection and are spoken into its virtual microphone. Other apps using that input may hear the task.
+
 ## Before you connect
 
 - The menu app on Mac 0.5 and later asks for the phone’s six digits before allowing any display, microphone, camera or reconnect access. The check allows one attempt and expires within a minute. Close the menu or choose **Decline** to cancel. Versions through 0.4.4 allow a QR holder to connect without local confirmation.

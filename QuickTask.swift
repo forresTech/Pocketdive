@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import Foundation
+#if os(iOS)
 import ActivityKit
 import AVFoundation
 import Speech
@@ -395,6 +397,8 @@ struct QuickRoute {
     }
   }
 }
+
+#endif
 
 enum QuickDelivery {
   static func send(_ text: String, to peer: Peer) async -> String {

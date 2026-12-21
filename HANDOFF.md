@@ -75,6 +75,12 @@ Pair the iPhone in Xcode Device Hub. On iOS 27 with Xcode 27, try Pair Nearby De
 | Disconnect | X closes the session. Backgrounding disconnects private R1 sessions and muted Away sessions. |
 | Away voice | Unmute, wait for Listening and switch apps for 30 seconds. Check that voice continues and screen requests pause. Return and authenticate to resume viewing. Repeat, cancel authentication and tap End voice session. Verify that the phone mic stops and the Mac input is restored. |
 
+### Mac viewer
+
+Run `bash Viewer/build.sh --test` with the same Mac build prerequisites and signing variable as the menu host. The test starts a synthetic loopback host on a free port 49721, checks a generated QR with Vision, uses a disposable Keychain service, receives a pinned frame, rejects a second viewer and a wrong pin, and disconnects. The installed host and login settings stay unchanged. The output is a separate **Pocketdive Viewer.app**.
+
+For a physical check, follow [Mac viewer setup](AWAY.md#view-a-mac-from-another-mac). Verify camera scanning, computer name and domain review, forgetting a pairing, screen lock, live voice, mute, and Quick Task delivery on a paired test Mac. Never capture reusable invitations in screenshots or logs.
+
 ### Connection and privacy boundaries
 
 For the optional native iPhone app only, both devices need a direct route to one private IPv4 address on TCP 49721. Prefer the same trusted Wi-Fi for initial setup. An existing VPN may work if the selected address is reachable. The native R1 protocol does not use TURN or NAT traversal. Do not port-forward the host. The Mac prefers en0, then another en interface, then another eligible address. After a network change, toggle Sharing and pair again if the address changed.
